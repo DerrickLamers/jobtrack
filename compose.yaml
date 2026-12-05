@@ -1,0 +1,45 @@
+services:
+  jobtrack:
+    build: .
+    image: jobtrack:latest
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://jobtrack:${POSTGRES_PASSWORD}@db:5432/jobtrack?sslmode=disable
+    depends_on:
+      db:
+        condition: service_healthy
+    # Uncomment to reach it directly without Traefik:
+    # ports:
+    #   - "8080:8080"
+    networks: [default, proxy]
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: proxy
+      traefik.http.routers.jobtrack.rule: Host(`jobs.example.lan`)   # change me
+      traefik.http.routers.jobtrack.entrypoints: websecure
+      traefik.http.routers.jobtrack.tls: "true"
+      # traefik.http.routers.jobtrack.tls.certresolver: letsencrypt
+      traefik.http.services.jobtrack.loadbalancer.server.port: "8080"
+
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: jobtrack
+      POSTGRES_USER: jobtrack
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U jobtrack -d jobtrack"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  pgdata:
+
+networks:
+  proxy:
+    external: true   # your existing Traefik network; rename to match

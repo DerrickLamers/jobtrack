@@ -1,0 +1,52 @@
+{{define "content"}}
+<h1>Review</h1>
+<p class="muted">Emails jobtrack couldn't place on its own. Fix the details and choose where each one goes.</p>
+
+{{if .Queue}}
+  {{range .Queue}}
+  <article class="card">
+    <div class="meta">{{datetime .ReceivedAt}} · {{.FromName}} &lt;{{.FromAddress}}&gt;{{if .ATS}} · {{.ATS}}{{end}}</div>
+    <h3><a href="/messages/{{.ID}}">{{.Subject}}</a></h3>
+    {{if .ReviewReason}}<p class="reason">{{.ReviewReason}}</p>{{end}}
+    <p class="preview">{{.BodyPreview}}</p>
+    {{template "resolveForm" (dict . $.Apps)}}
+  </article>
+  {{end}}
+{{else}}
+  <p class="empty">Nothing to review.</p>
+{{end}}
+
+{{if .Other}}
+<details class="other">
+  <summary>Recent emails marked "other" ({{len .Other}})</summary>
+  <p class="muted">Emails in the folder that didn't look like a confirmation, rejection or interview request. Reclassify any that were missed.</p>
+  {{range .Other}}
+  <article class="card compact">
+    <div class="meta">{{datetime .ReceivedAt}} · {{.FromName}} &lt;{{.FromAddress}}&gt;</div>
+    <h3><a href="/messages/{{.ID}}">{{.Subject}}</a></h3>
+    {{template "resolveForm" (dict . $.Apps)}}
+  </article>
+  {{end}}
+</details>
+{{end}}
+{{end}}
+
+{{define "resolveForm"}}
+<form method="post" action="/review/{{.M.ID}}" class="resolve">
+  <label>Type
+    <select name="kind">{{$k := .M.Kind}}{{range kinds}}<option value="{{.}}" {{if eq . $k}}selected{{end}}>{{title .}}</option>{{end}}</select>
+  </label>
+  <label>Company <input name="company" value="{{.M.Company}}"></label>
+  <label>Role <input name="role" value="{{.M.Role}}"></label>
+  <label>Application
+    <select name="application_id">
+      <option value="0">Create new application</option>
+      {{range .Apps}}<option value="{{.ID}}" {{if sameCo .Company $.M.Company}}selected{{end}}>{{.Company}}{{if .Role}} · {{.Role}}{{end}} ({{date .AppliedAt}})</option>{{end}}
+    </select>
+  </label>
+  <div class="actions">
+    <button name="action" value="save">Save</button>
+    <button name="action" value="ignore" class="secondary">Not job-related</button>
+  </div>
+</form>
+{{end}}

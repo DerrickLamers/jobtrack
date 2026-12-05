@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.C.Title}} · jobtrack</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/">jobtrack</a>
+  <nav>
+    <a href="/" {{if eq .C.Nav "apps"}}class="on"{{end}}>Applications</a>
+    <a href="/review" {{if eq .C.Nav "review"}}class="on"{{end}}>Review{{if .C.NeedsReview}} <span class="pill">{{.C.NeedsReview}}</span>{{end}}</a>
+    <a href="/applications/new" {{if eq .C.Nav "new"}}class="on"{{end}}>Add</a>
+    <a href="/export.csv">Export CSV</a>
+  </nav>
+  <div class="sync">
+    {{if .C.Sync.Running}}Syncing…{{else if not .C.Sync.LastRun.IsZero}}Synced {{datetime .C.Sync.LastRun}}{{end}}
+    {{if .C.SignedIn}}<form method="post" action="/sync"><button class="small">Sync now</button></form>{{end}}
+  </div>
+</header>
+<main>
+{{if not .C.SignedIn}}
+  <div class="banner warn">
+    {{if .C.Device}}
+      <strong>Sign in to Microsoft 365:</strong> go to
+      <a href="{{.C.Device.VerificationURI}}" target="_blank" rel="noopener">{{.C.Device.VerificationURI}}</a>
+      and enter code <code class="code">{{.C.Device.UserCode}}</code>. This page doesn't refresh itself; reload it after you've signed in.
+    {{else}}
+      <strong>Not connected to your mailbox.</strong>
+      {{if .C.AuthError}}{{.C.AuthError}}{{end}}
+      <form method="post" action="/auth/login" class="inline"><button>Sign in to Microsoft 365</button></form>
+    {{end}}
+  </div>
+{{end}}
+{{if .C.Sync.LastError}}<div class="banner error"><strong>Last sync failed:</strong> {{.C.Sync.LastError}}</div>{{end}}
+{{if .C.Flash}}<div class="banner ok">{{.C.Flash}}</div>{{end}}
+{{if .C.Error}}<div class="banner error">{{.C.Error}}</div>{{end}}
+{{template "content" .}}
+</main>
+<footer>
+  {{if .C.SignedIn}}<form method="post" action="/auth/logout" class="inline"><button class="link">Disconnect mailbox</button></form>{{end}}
+</footer>
+</body>
+</html>

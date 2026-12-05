@@ -1,0 +1,7 @@
+{{define "content"}}
+<p>{{if .Msg.ApplicationID.Valid}}<a href="/applications/{{.Msg.ApplicationID.Int64}}">← Application</a>{{else}}<a href="/review">← Review</a>{{end}}</p>
+<h1>{{.Msg.Subject}}</h1>
+<p class="meta">{{datetime .Msg.ReceivedAt}} · {{.Msg.FromName}} &lt;{{.Msg.FromAddress}}&gt;</p>
+<p class="meta">Classified as <strong>{{title .Msg.Kind}}</strong>{{if .Msg.Company}} · {{.Msg.Company}}{{end}}{{if .Msg.Role}} · {{.Msg.Role}}{{end}}{{if .Msg.ATS}} · via {{.Msg.ATS}}{{end}} · {{.Msg.ReviewState}}</p>
+<pre class="body">{{.Msg.BodyText}}</pre>
+{{end}}

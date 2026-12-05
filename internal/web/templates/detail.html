@@ -1,0 +1,42 @@
+{{define "content"}}
+<p><a href="/">← All applications</a></p>
+<h1>{{.App.Company}} <span class="status {{class .App}}">{{label .App}}</span></h1>
+{{if .App.Role}}<p class="sub">{{.App.Role}}</p>{{end}}
+
+<div class="cols">
+<section>
+  <h2>Emails</h2>
+  {{if .Msgs}}
+  <ol class="timeline">
+    {{range .Msgs}}
+    <li class="k-{{.Kind}}">
+      <div class="when">{{datetime .ReceivedAt}}</div>
+      <div><span class="kind">{{title .Kind}}</span> <a href="/messages/{{.ID}}">{{.Subject}}</a></div>
+      <div class="muted">{{.FromName}} &lt;{{.FromAddress}}&gt;{{if .ATS}} · {{.ATS}}{{end}}</div>
+    </li>
+    {{end}}
+  </ol>
+  {{else}}<p class="muted">No emails linked{{if eq .App.Source "manual"}}; added by hand{{end}}.</p>{{end}}
+</section>
+
+<section>
+  <h2>Edit</h2>
+  <form method="post" action="/applications/{{.App.ID}}" class="stack">
+    <label>Company <input name="company" value="{{.App.Company}}" required></label>
+    <label>Role <input name="role" value="{{.App.Role}}"></label>
+    <label>Status
+      <select name="status">
+        {{$cur := .App.Status}}
+        {{range statuses}}<option value="{{.}}" {{if eq . $cur}}selected{{end}}>{{title .}}</option>{{end}}
+      </select>
+    </label>
+    <label>Applied <input type="date" name="applied_at" value="{{dateInput .App.AppliedAt}}" required></label>
+    <label>Notes <textarea name="notes" rows="5">{{.App.Notes}}</textarea></label>
+    <button>Save</button>
+  </form>
+  <form method="post" action="/applications/{{.App.ID}}/delete" onsubmit="return confirm('Delete this application? Its emails go back to the review queue.')">
+    <button class="danger small">Delete application</button>
+  </form>
+</section>
+</div>
+{{end}}

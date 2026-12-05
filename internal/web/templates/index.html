@@ -1,0 +1,39 @@
+{{define "content"}}
+<section class="stats">
+  <a class="stat {{if eq .Filter.Status ""}}on{{end}}" href="/"><b>{{.Counts.Total}}</b><span>Total</span></a>
+  <a class="stat {{if eq .Filter.Status "applied"}}on{{end}}" href="/?status=applied"><b>{{.Counts.Applied}}</b><span>Waiting</span></a>
+  <a class="stat {{if eq .Filter.Status "stale"}}on{{end}}" href="/?status=stale"><b>{{.Counts.Stale}}</b><span>No response ({{.StaleDays}}d+)</span></a>
+  <a class="stat {{if eq .Filter.Status "interviewing"}}on{{end}}" href="/?status=interviewing"><b>{{.Counts.Interviewing}}</b><span>Interviewing</span></a>
+  <a class="stat {{if eq .Filter.Status "rejected"}}on{{end}}" href="/?status=rejected"><b>{{.Counts.Rejected}}</b><span>Rejected</span></a>
+  <a class="stat {{if eq .Filter.Status "offer"}}on{{end}}" href="/?status=offer"><b>{{.Counts.Offer}}</b><span>Offers</span></a>
+  <div class="stat plain"><b>{{.RespRate}}%</b><span>Heard back</span></div>
+</section>
+
+<form class="search" method="get" action="/">
+  {{if .Filter.Status}}<input type="hidden" name="status" value="{{.Filter.Status}}">{{end}}
+  <input type="search" name="q" value="{{.Filter.Search}}" placeholder="Search company, role or notes">
+  <button>Search</button>
+  {{if .Filter.Search}}<a href="/{{if .Filter.Status}}?status={{.Filter.Status}}{{end}}">Clear</a>{{end}}
+</form>
+
+{{if .Apps}}
+<table class="apps">
+  <thead><tr><th>Company</th><th>Role</th><th>Status</th><th>Applied</th><th class="num">Days</th><th>Last activity</th><th class="num">Emails</th></tr></thead>
+  <tbody>
+  {{range .Apps}}
+    <tr>
+      <td><a href="/applications/{{.ID}}">{{.Company}}</a></td>
+      <td>{{if .Role}}{{.Role}}{{else}}<span class="muted">—</span>{{end}}</td>
+      <td><span class="status {{class .}}">{{label .}}</span></td>
+      <td>{{date .AppliedAt}}</td>
+      <td class="num">{{daysSince .AppliedAt}}</td>
+      <td>{{date .LastActivity}}</td>
+      <td class="num">{{.MessageCount}}</td>
+    </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}
+<p class="empty">{{if or .Filter.Status .Filter.Search}}Nothing matches this filter.{{else}}No applications yet. They'll appear here after the first sync, or you can <a href="/applications/new">add one by hand</a>.{{end}}</p>
+{{end}}
+{{end}}
