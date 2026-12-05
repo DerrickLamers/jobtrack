@@ -42,8 +42,8 @@ docker compose up -d --build
 ```
 
 `compose.yaml` includes Traefik labels for an external `proxy` network. Change the
-`Host()` rule and the network name to match your setup, or uncomment `ports:` to reach
-it directly on 8080.
+`Host()` rule and the network name to match your setup, or reach
+it directly on 8080 by adding `ports: ["8080:8080"]` under the `jobtrack` service.
 
 Open the dashboard and click **Sign in to Microsoft 365**. It shows a code; enter it at
 microsoft.com/devicelogin and sign in. The first sync starts right away and imports

@@ -11,6 +11,7 @@
 
 <form class="search" method="get" action="/">
   {{if .Filter.Status}}<input type="hidden" name="status" value="{{.Filter.Status}}">{{end}}
+  {{if .Filter.Sort}}<input type="hidden" name="sort" value="{{.Filter.Sort}}"><input type="hidden" name="dir" value="{{if .Filter.Desc}}desc{{else}}asc{{end}}">{{end}}
   <input type="search" name="q" value="{{.Filter.Search}}" placeholder="Search company, role or notes">
   <button>Search</button>
   {{if .Filter.Search}}<a href="/{{if .Filter.Status}}?status={{.Filter.Status}}{{end}}">Clear</a>{{end}}
@@ -18,7 +19,7 @@
 
 {{if .Apps}}
 <table class="apps">
-  <thead><tr><th>Company</th><th>Role</th><th>Status</th><th>Applied</th><th class="num">Days</th><th>Last activity</th><th class="num">Emails</th></tr></thead>
+  <thead><tr>{{range .Cols}}<th{{if .Num}} class="num"{{end}}{{if .Arrow}} aria-sort="{{if eq .Arrow "▲"}}ascending{{else}}descending{{end}}"{{end}}><a class="sort{{if .Arrow}} on{{end}}" href="{{.URL}}">{{.Label}}{{if .Arrow}} <span class="arrow">{{.Arrow}}</span>{{end}}</a></th>{{end}}</tr></thead>
   <tbody>
   {{range .Apps}}
     <tr>

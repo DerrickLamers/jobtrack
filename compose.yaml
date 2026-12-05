@@ -9,9 +9,6 @@ services:
     depends_on:
       db:
         condition: service_healthy
-    # Uncomment to reach it directly without Traefik:
-    # ports:
-    #   - "8080:8080"
     networks: [default, proxy]
     labels:
       traefik.enable: "true"

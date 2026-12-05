@@ -250,7 +250,12 @@ func (s *Server) statusClass(a store.Application) string {
 // ---------- pages ----------
 
 func (s *Server) index(w http.ResponseWriter, r *http.Request) {
-	f := store.ListFilter{Status: r.URL.Query().Get("status"), Search: strings.TrimSpace(r.URL.Query().Get("q"))}
+	qs := r.URL.Query()
+	f := store.ListFilter{Status: qs.Get("status"), Search: strings.TrimSpace(qs.Get("q"))}
+	if store.SortColumns[qs.Get("sort")] {
+		f.Sort = qs.Get("sort")
+		f.Desc = qs.Get("dir") == "desc"
+	}
 	apps, err := s.Store.ListApplications(r.Context(), f, s.StaleDays)
 	if err != nil {
 		s.fail(w, err)
@@ -271,9 +276,68 @@ func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 		"Apps":      apps,
 		"Counts":    counts,
 		"Filter":    f,
+		"Cols":      sortColumns(f),
 		"StaleDays": s.StaleDays,
 		"RespRate":  rate,
 	})
+}
+
+type column struct {
+	Label string
+	URL   string
+	Arrow string // "▲", "▼" or ""
+	Num   bool
+}
+
+// sortColumns builds the table headers. Clicking the active column reverses it;
+// clicking another starts in its natural direction (A–Z for text, newest/most first
+// for dates and counts). The status filter and search are kept.
+func sortColumns(f store.ListFilter) []column {
+	defs := []struct {
+		key, label string
+		descFirst  bool
+		num        bool
+	}{
+		{"company", "Company", false, false},
+		{"role", "Role", false, false},
+		{"status", "Status", false, false},
+		{"applied", "Applied", true, false},
+		{"days", "Days", true, true},
+		{"activity", "Last activity", true, false},
+		{"emails", "Emails", true, true},
+	}
+	active, desc := f.Sort, f.Desc
+	if active == "" {
+		active, desc = "applied", true // the default order
+	}
+	cols := make([]column, len(defs))
+	for i, d := range defs {
+		q := url.Values{}
+		if f.Status != "" {
+			q.Set("status", f.Status)
+		}
+		if f.Search != "" {
+			q.Set("q", f.Search)
+		}
+		q.Set("sort", d.key)
+		nextDesc := d.descFirst
+		c := column{Label: d.label, Num: d.num}
+		if d.key == active {
+			nextDesc = !desc
+			c.Arrow = "▲"
+			if desc {
+				c.Arrow = "▼"
+			}
+		}
+		if nextDesc {
+			q.Set("dir", "desc")
+		} else {
+			q.Set("dir", "asc")
+		}
+		c.URL = "/?" + q.Encode()
+		cols[i] = c
+	}
+	return cols
 }
 
 func (s *Server) detail(w http.ResponseWriter, r *http.Request) {

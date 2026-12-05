@@ -154,3 +154,44 @@ func TestLifecycle(t *testing.T) {
 		t.Fatalf("counts: %+v", c)
 	}
 }
+
+func TestSorting(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	ingest(t, s, msg("a", 0, "Zeta", "no-reply@hire.lever.co", "Thank you for applying", "Thank you for applying to the Systems Engineer position at Zeta."))
+	ingest(t, s, msg("b", 5, "Alpha", "no-reply@hire.lever.co", "Your application", "Regarding the Cloud Engineer role at Alpha: we have decided to move forward with other candidates."))
+	ingest(t, s, msg("c", 3, "Mid", "no-reply@hire.lever.co", "Interview", "We'd like to schedule an interview for the IT Manager position."))
+
+	names := func(f store.ListFilter) string {
+		apps, err := s.ListApplications(ctx, f, 30)
+		if err != nil {
+			t.Fatalf("sort %q desc=%v: %v", f.Sort, f.Desc, err)
+		}
+		out := ""
+		for _, a := range apps {
+			out += a.Company[:1]
+		}
+		return out
+	}
+	for col := range store.SortColumns {
+		for _, d := range []bool{false, true} {
+			names(store.ListFilter{Sort: col, Desc: d}) // every column/direction must run
+		}
+	}
+	for _, tc := range []struct {
+		f    store.ListFilter
+		want string
+	}{
+		{store.ListFilter{}, "AMZ"}, // default: newest applied first
+		{store.ListFilter{Sort: "company"}, "AMZ"},
+		{store.ListFilter{Sort: "company", Desc: true}, "ZMA"},
+		{store.ListFilter{Sort: "applied"}, "ZMA"},
+		{store.ListFilter{Sort: "days", Desc: true}, "ZMA"},    // most days first
+		{store.ListFilter{Sort: "status"}, "MZA"},              // interviewing, no response, rejected
+		{store.ListFilter{Sort: "status", Search: "a"}, "MZA"}, // works with search args too
+	} {
+		if got := names(tc.f); got != tc.want {
+			t.Errorf("sort %q desc=%v: got %s, want %s", tc.f.Sort, tc.f.Desc, got, tc.want)
+		}
+	}
+}

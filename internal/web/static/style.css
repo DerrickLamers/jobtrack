@@ -61,6 +61,11 @@ input, select, textarea { font: inherit; color: var(--ink); background: var(--pa
 table.apps { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
 .apps th, .apps td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); }
 .apps th { font-size: .8rem; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
+.apps th a.sort { color: inherit; display: inline-flex; gap: 4px; align-items: center; }
+.apps th a.sort:hover { color: var(--ink); text-decoration: none; }
+.apps th a.sort.on { color: var(--ink); }
+.apps th .arrow { font-size: .7rem; }
+.apps th.num a.sort { justify-content: flex-end; }
 .apps tr:last-child td { border-bottom: 0; }
 .apps .num { text-align: right; font-variant-numeric: tabular-nums; }
 

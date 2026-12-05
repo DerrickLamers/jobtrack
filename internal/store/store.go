@@ -242,6 +242,47 @@ func ApplyEvent(ctx context.Context, q Q, appID int64, kind string, at time.Time
 type ListFilter struct {
 	Status string // "", a status, or "stale"
 	Search string
+	Sort   string // a key of SortColumns; "" means applied date
+	Desc   bool
+}
+
+// SortColumns are the columns the dashboard can sort by.
+var SortColumns = map[string]bool{
+	"company": true, "role": true, "status": true, "applied": true,
+	"days": true, "activity": true, "emails": true,
+}
+
+// orderBy builds the ORDER BY clause from whitelisted column names only.
+// staleArg is the placeholder holding STALE_DAYS, used to rank "No response".
+func orderBy(f ListFilter, staleArg string) string {
+	dir := "ASC"
+	if f.Desc {
+		dir = "DESC"
+	}
+	flip := map[string]string{"ASC": "DESC", "DESC": "ASC"}[dir]
+	var expr string
+	switch f.Sort {
+	case "company":
+		expr = "lower(a.company) " + dir
+	case "role":
+		// Blank roles always last.
+		expr = "(a.role = '') ASC, lower(a.role) " + dir + ", lower(a.company) ASC"
+	case "status":
+		// Pipeline order: offer, interviewing, waiting, no response, rejected, withdrawn.
+		expr = `CASE a.status WHEN 'offer' THEN 1 WHEN 'interviewing' THEN 2
+			WHEN 'applied' THEN CASE WHEN a.applied_at < now() - make_interval(days => ` + staleArg + `) THEN 4 ELSE 3 END
+			WHEN 'rejected' THEN 5 ELSE 6 END ` + dir + `, a.applied_at DESC`
+	case "days":
+		// More days since applying = older applied date.
+		expr = "a.applied_at " + flip
+	case "activity":
+		expr = "GREATEST(a.status_updated_at, a.applied_at, COALESCE(max(m.received_at), a.applied_at)) " + dir
+	case "emails":
+		expr = "count(m.id) " + dir + ", a.applied_at DESC"
+	default: // "applied"
+		expr = "a.applied_at " + dir
+	}
+	return expr + ", a.id DESC"
 }
 
 func (s *Store) ListApplications(ctx context.Context, f ListFilter, staleDays int) ([]Application, error) {
@@ -263,11 +304,20 @@ func (s *Store) ListApplications(ctx context.Context, f ListFilter, staleDays in
 		args = append(args, "%"+f.Search+"%")
 		where = append(where, fmt.Sprintf("(a.company ILIKE $%d OR a.role ILIKE $%d OR a.notes ILIKE $%d)", len(args), len(args), len(args)))
 	}
+	order := "a.applied_at DESC, a.id DESC"
+	if f.Sort != "" {
+		staleArg := ""
+		if f.Sort == "status" { // only the status ranking needs STALE_DAYS
+			args = append(args, staleDays)
+			staleArg = fmt.Sprintf("$%d", len(args))
+		}
+		order = orderBy(f, staleArg)
+	}
 	rows, err := s.DB.QueryContext(ctx, `SELECT `+appCols+`, count(m.id),
 			GREATEST(a.status_updated_at, a.applied_at, COALESCE(max(m.received_at), a.applied_at))
 		FROM applications a LEFT JOIN messages m ON m.application_id=a.id
 		WHERE `+strings.Join(where, " AND ")+`
-		GROUP BY a.id ORDER BY a.applied_at DESC, a.id DESC`, args...)
+		GROUP BY a.id ORDER BY `+order, args...)
 	if err != nil {
 		return nil, err
 	}
