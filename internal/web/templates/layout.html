@@ -12,6 +12,7 @@
   <nav>
     <a href="/" {{if eq .C.Nav "apps"}}class="on"{{end}}>Applications</a>
     <a href="/review" {{if eq .C.Nav "review"}}class="on"{{end}}>Review{{if .C.NeedsReview}} <span class="pill">{{.C.NeedsReview}}</span>{{end}}</a>
+    <a href="/resumes" {{if eq .C.Nav "resumes"}}class="on"{{end}}>Resumes</a>
     <a href="/applications/new" {{if eq .C.Nav "new"}}class="on"{{end}}>Add</a>
     <a href="/export.csv">Export CSV</a>
   </nav>

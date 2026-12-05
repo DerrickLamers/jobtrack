@@ -73,6 +73,21 @@ everything already in the folder, then runs every `POLL_INTERVAL`.
   `STALE_DAYS`.
 - Deleting an application sends its emails back to the review queue.
 
+## Resumes
+
+The **Resumes** page keeps each resume version you send (PDF, DOCX, DOC, RTF, ODT, TXT or MD,
+up to 10 MB). Files are stored in Postgres, so your database backups cover them.
+
+- Set the resume on an application's page, or tick several applications on the dashboard and
+  use **Set resume**. Pickers preselect the resume you used last.
+- Filter the dashboard by resume, including "No resume set" for backfilling.
+- The Resumes page shows, for each version, how many applications used it, how many heard
+  back, and how many reached an interview (counted even if the application was later rejected).
+  Rates are greyed out below 10 applications, because a handful of results is mostly chance.
+- Upload a new version instead of replacing a file, so the record of what each company saw
+  stays accurate. Archive old versions to hide them from the pickers. A resume can only be
+  deleted if no application uses it.
+
 ## Tuning the rules
 
 Classification is in `internal/classify`. The phrase lists are at the top of

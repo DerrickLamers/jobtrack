@@ -2,6 +2,7 @@
 <p><a href="/">← All applications</a></p>
 <h1>{{.App.Company}} <span class="status {{class .App}}">{{label .App}}</span></h1>
 {{if .App.Role}}<p class="sub">{{.App.Role}}</p>{{end}}
+{{if .App.ResumeID.Valid}}<p class="sub small">Resume sent: <a href="/resumes/{{.App.ResumeID.Int64}}/file" target="_blank" rel="noopener">{{.App.ResumeName}}</a></p>{{end}}
 
 <div class="cols">
 <section>
@@ -31,6 +32,13 @@
       </select>
     </label>
     <label>Applied <input type="date" name="applied_at" value="{{dateInput .App.AppliedAt}}" required></label>
+    <label>Resume sent
+      <select name="resume_id">
+        <option value="0">— None —</option>
+        {{$p := .Picked}}{{range .Resumes}}<option value="{{.ID}}" {{if eq .ID $p}}selected{{end}}>{{.Name}}{{if .Archived}} (archived){{end}}</option>{{end}}
+      </select>
+      {{if .App.ResumeID.Valid}}<a class="small" href="/resumes/{{.App.ResumeID.Int64}}/file" target="_blank" rel="noopener">Open {{.App.ResumeName}}</a>{{else if .Last}}<button type="button" class="link small use-last" data-id="{{.Last}}">Use last: {{.LastName}}</button>{{else if not .Resumes}}<span class="small"><a href="/resumes">Upload a resume</a> to track which one you sent.</span>{{end}}
+    </label>
     <label>Notes <textarea name="notes" rows="5">{{.App.Notes}}</textarea></label>
     <button>Save</button>
   </form>
@@ -39,4 +47,10 @@
   </form>
 </section>
 </div>
+<script>
+document.querySelectorAll('.use-last').forEach(b => b.addEventListener('click', () => {
+  const sel = b.closest('label').querySelector('select');
+  sel.value = b.dataset.id; b.remove();
+}));
+</script>
 {{end}}

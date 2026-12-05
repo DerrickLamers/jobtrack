@@ -2,8 +2,10 @@ package tracker
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"os"
+	"strconv"
 	"testing"
 	"time"
 
@@ -193,5 +195,87 @@ func TestSorting(t *testing.T) {
 		if got := names(tc.f); got != tc.want {
 			t.Errorf("sort %q desc=%v: got %s, want %s", tc.f.Sort, tc.f.Desc, got, tc.want)
 		}
+	}
+}
+
+func TestResumes(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+
+	cloud := &store.Resume{Name: "Cloud v3", Filename: "cloud.pdf", ContentType: "application/pdf"}
+	mgr := &store.Resume{Name: "IT Mgr v1", Filename: "mgr.docx", ContentType: "application/msword"}
+	for _, r := range []*store.Resume{cloud, mgr} {
+		if err := s.CreateResume(ctx, r, []byte("%PDF-fake "+r.Name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.CreateResume(ctx, &store.Resume{Name: "Cloud v3", Filename: "x.pdf", ContentType: "application/pdf"}, []byte("x")); !errors.Is(err, store.ErrResumeNameTaken) {
+		t.Fatalf("want ErrResumeNameTaken, got %v", err)
+	}
+
+	// Three applications: interviewed-then-rejected, plain rejection, still waiting.
+	ingest(t, s, msg("a1", 0, "Acme", "no-reply@hire.lever.co", "Thanks", "Thank you for applying to the Cloud Engineer position at Acme."))
+	ingest(t, s, msg("a2", 3, "Acme", "no-reply@hire.lever.co", "Interview", "We'd like to schedule an interview for the Cloud Engineer position."))
+	ingest(t, s, msg("a3", 9, "Acme", "no-reply@hire.lever.co", "Update", "Regarding the Cloud Engineer role: we will not be moving forward."))
+	ingest(t, s, msg("b1", 1, "Beta", "no-reply@hire.lever.co", "Thanks", "Thank you for applying to the Cloud Engineer position at Beta."))
+	ingest(t, s, msg("b2", 4, "Beta", "no-reply@hire.lever.co", "Update", "Regarding the Cloud Engineer role at Beta: we have decided to move forward with other candidates."))
+	ingest(t, s, msg("c1", 2, "Gamma", "no-reply@hire.lever.co", "Thanks", "Thank you for applying to the IT Manager position at Gamma."))
+
+	ids := func(company string) int64 { return appsAt(t, s, company)[0].ID }
+	n, err := s.SetResume(ctx, []int64{ids("Acme"), ids("Beta")}, sql.NullInt64{Int64: cloud.ID, Valid: true})
+	if err != nil || n != 2 {
+		t.Fatalf("SetResume: n=%d err=%v", n, err)
+	}
+	if s.LastResume(ctx) != cloud.ID {
+		t.Fatalf("last resume not remembered")
+	}
+
+	// The joined name comes back on the application.
+	if a, _ := s.GetApplication(ctx, ids("Acme")); a.ResumeName != "Cloud v3" {
+		t.Fatalf("resume name = %q", a.ResumeName)
+	}
+
+	// Filters.
+	byCloud, _ := s.ListApplications(ctx, store.ListFilter{Resume: strconv.FormatInt(cloud.ID, 10)}, 30)
+	none, _ := s.ListApplications(ctx, store.ListFilter{Resume: "none"}, 30)
+	if len(byCloud) != 2 || len(none) != 1 || none[0].Company != "Gamma" {
+		t.Fatalf("filters: cloud=%d none=%d", len(byCloud), len(none))
+	}
+
+	// Stats: Acme reached an interview before being rejected, so it still counts.
+	list, err := s.ListResumes(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c store.Resume
+	for _, r := range list {
+		if r.ID == cloud.ID {
+			c = r
+		}
+	}
+	if c.Applications != 2 || c.HeardBack != 2 || c.Interviews != 1 || c.InterviewPct() != 50 {
+		t.Fatalf("stats: %+v", c)
+	}
+
+	// Can't delete a resume in use; can delete an unused one; file round-trips.
+	if err := s.DeleteResume(ctx, cloud.ID); !errors.Is(err, store.ErrResumeInUse) {
+		t.Fatalf("want ErrResumeInUse, got %v", err)
+	}
+	if _, data, err := s.ResumeFile(ctx, mgr.ID); err != nil || string(data) != "%PDF-fake IT Mgr v1" {
+		t.Fatalf("file: %q %v", data, err)
+	}
+	if err := s.DeleteResume(ctx, mgr.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Archiving hides it from the default list but keeps it on applications.
+	if err := s.UpdateResume(ctx, cloud.ID, "Cloud v3", "old", true); err != nil {
+		t.Fatal(err)
+	}
+	if active, _ := s.ListResumes(ctx, false); len(active) != 0 {
+		t.Fatalf("archived resume still listed")
+	}
+	if a, _ := s.GetApplication(ctx, ids("Acme")); !a.ResumeID.Valid {
+		t.Fatalf("archiving cleared the application's resume")
 	}
 }

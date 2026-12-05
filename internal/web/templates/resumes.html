@@ -1,0 +1,61 @@
+{{define "content"}}
+<h1>Resumes</h1>
+<p class="muted">Upload each version once, then set which one you sent on each application.
+{{if .Unassigned}}<a href="/?resume=none">{{.Unassigned}} application{{if ne .Unassigned 1}}s have{{else}} has{{end}} no resume set.</a>{{end}}</p>
+
+{{if .Resumes}}
+<table class="apps resumes">
+  <thead><tr>
+    <th>Name</th><th>File</th><th>Uploaded</th>
+    <th class="num">Applications</th><th class="num">Heard back</th><th class="num">Interviews</th><th class="num">Offers</th>
+  </tr></thead>
+  <tbody>
+  {{range .Resumes}}
+    <tr class="{{if .Archived}}archived{{end}}">
+      <td><strong>{{.Name}}</strong>{{if .Archived}} <span class="muted">(archived)</span>{{end}}
+        {{if .Notes}}<div class="muted small">{{.Notes}}</div>{{end}}</td>
+      <td><a href="/resumes/{{.ID}}/file" target="_blank" rel="noopener">{{.Filename}}</a> <span class="muted small">{{kb .SizeBytes}}</span></td>
+      <td>{{date .CreatedAt}}</td>
+      <td class="num">{{if .Applications}}<a href="/?resume={{.ID}}">{{.Applications}}</a>{{else}}0{{end}}</td>
+      <td class="num {{if lt .Applications 10}}lowconf{{end}}">{{if .Applications}}{{.HeardBackPct}}%{{else}}—{{end}}</td>
+      <td class="num {{if lt .Applications 10}}lowconf{{end}}">{{if .Applications}}{{.InterviewPct}}% <span class="muted small">({{.Interviews}})</span>{{else}}—{{end}}</td>
+      <td class="num">{{.Offers}}</td>
+    </tr>
+    <tr class="edit-row {{if .Archived}}archived{{end}}">
+      <td colspan="7">
+        <details>
+          <summary>Edit</summary>
+          <form method="post" action="/resumes/{{.ID}}" class="resume-edit">
+            <label>Name <input name="name" value="{{.Name}}" required></label>
+            <label>Notes <input name="notes" value="{{.Notes}}" placeholder="What's different about this version"></label>
+            <label class="inline-check"><input type="checkbox" name="archived" {{if .Archived}}checked{{end}}> Archived</label>
+            <button class="small">Save</button>
+          </form>
+          {{if not .Applications}}
+          <form method="post" action="/resumes/{{.ID}}/delete" onsubmit="return confirm('Delete this resume?')">
+            <button class="danger small">Delete</button>
+          </form>
+          {{else}}<p class="muted small">Linked to applications, so it can be archived but not deleted.</p>{{end}}
+        </details>
+      </td>
+    </tr>
+  {{end}}
+  </tbody>
+</table>
+<p class="muted small">"Heard back" counts rejections, interviews and offers. "Interviews" counts any application that reached an interview, even if it was later rejected.
+Rates for resumes used on fewer than 10 applications are greyed out: with that few, the difference is mostly chance.</p>
+{{else}}
+<p class="empty">No resumes yet. Upload your first one below.</p>
+{{end}}
+
+<section class="card upload">
+  <h2>Upload a resume</h2>
+  <form method="post" action="/resumes" enctype="multipart/form-data" class="stack narrow">
+    <label>File <input type="file" name="file" accept=".pdf,.docx,.doc,.rtf,.odt,.txt,.md" required></label>
+    <label>Name <input name="name" placeholder="e.g. Cloud Ops v3 (defaults to the file name)"></label>
+    <label>Notes <input name="notes" placeholder="What's different about this version"></label>
+    <button>Upload</button>
+    <span class="muted small">PDF, DOCX, DOC, RTF, ODT, TXT or MD, up to {{.MaxMB}} MB.</span>
+  </form>
+</section>
+{{end}}

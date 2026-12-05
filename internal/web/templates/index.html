@@ -1,11 +1,11 @@
 {{define "content"}}
 <section class="stats">
-  <a class="stat {{if eq .Filter.Status ""}}on{{end}}" href="/"><b>{{.Counts.Total}}</b><span>Total</span></a>
-  <a class="stat {{if eq .Filter.Status "applied"}}on{{end}}" href="/?status=applied"><b>{{.Counts.Applied}}</b><span>Waiting</span></a>
-  <a class="stat {{if eq .Filter.Status "stale"}}on{{end}}" href="/?status=stale"><b>{{.Counts.Stale}}</b><span>No response ({{.StaleDays}}d+)</span></a>
-  <a class="stat {{if eq .Filter.Status "interviewing"}}on{{end}}" href="/?status=interviewing"><b>{{.Counts.Interviewing}}</b><span>Interviewing</span></a>
-  <a class="stat {{if eq .Filter.Status "rejected"}}on{{end}}" href="/?status=rejected"><b>{{.Counts.Rejected}}</b><span>Rejected</span></a>
-  <a class="stat {{if eq .Filter.Status "offer"}}on{{end}}" href="/?status=offer"><b>{{.Counts.Offer}}</b><span>Offers</span></a>
+  <a class="stat {{if eq .Filter.Status ""}}on{{end}}" href="{{index .StatusURLs ""}}"><b>{{.Counts.Total}}</b><span>Total</span></a>
+  <a class="stat {{if eq .Filter.Status "applied"}}on{{end}}" href="{{index .StatusURLs "applied"}}"><b>{{.Counts.Applied}}</b><span>Waiting</span></a>
+  <a class="stat {{if eq .Filter.Status "stale"}}on{{end}}" href="{{index .StatusURLs "stale"}}"><b>{{.Counts.Stale}}</b><span>No response ({{.StaleDays}}d+)</span></a>
+  <a class="stat {{if eq .Filter.Status "interviewing"}}on{{end}}" href="{{index .StatusURLs "interviewing"}}"><b>{{.Counts.Interviewing}}</b><span>Interviewing</span></a>
+  <a class="stat {{if eq .Filter.Status "rejected"}}on{{end}}" href="{{index .StatusURLs "rejected"}}"><b>{{.Counts.Rejected}}</b><span>Rejected</span></a>
+  <a class="stat {{if eq .Filter.Status "offer"}}on{{end}}" href="{{index .StatusURLs "offer"}}"><b>{{.Counts.Offer}}</b><span>Offers</span></a>
   <div class="stat plain"><b>{{.RespRate}}%</b><span>Heard back</span></div>
 </section>
 
@@ -13,16 +13,42 @@
   {{if .Filter.Status}}<input type="hidden" name="status" value="{{.Filter.Status}}">{{end}}
   {{if .Filter.Sort}}<input type="hidden" name="sort" value="{{.Filter.Sort}}"><input type="hidden" name="dir" value="{{if .Filter.Desc}}desc{{else}}asc{{end}}">{{end}}
   <input type="search" name="q" value="{{.Filter.Search}}" placeholder="Search company, role or notes">
+  {{if .Resumes}}
+  <select name="resume" onchange="this.form.submit()" aria-label="Filter by resume">
+    {{$sel := .Filter.Resume}}
+    <option value="">All resumes</option>
+    <option value="none" {{if eq $sel "none"}}selected{{end}}>No resume set</option>
+    {{range .Resumes}}{{$id := printf "%d" .ID}}<option value="{{.ID}}" {{if eq $sel $id}}selected{{end}}>{{.Name}}{{if .Archived}} (archived){{end}}</option>{{end}}
+  </select>
+  {{end}}
   <button>Search</button>
-  {{if .Filter.Search}}<a href="/{{if .Filter.Status}}?status={{.Filter.Status}}{{end}}">Clear</a>{{end}}
+  {{if or .Filter.Search .Filter.Resume}}<a href="/{{if .Filter.Status}}?status={{.Filter.Status}}{{end}}">Clear</a>{{end}}
 </form>
 
 {{if .Apps}}
+<form method="post" action="/applications/resume" id="bulk">
+<input type="hidden" name="back" value="{{.Here}}">
+{{if .Resumes}}
+<div class="bulkbar">
+  <span class="muted" id="bulk-count">Tick applications to set their resume</span>
+  <select name="resume_id" aria-label="Resume to assign">
+    {{$last := .LastResume}}
+    {{range .Resumes}}{{if not .Archived}}<option value="{{.ID}}" {{if eq .ID $last}}selected{{end}}>{{.Name}}</option>{{end}}{{end}}
+    <option value="clear">— Clear resume —</option>
+  </select>
+  <button class="small" id="bulk-go" disabled>Set resume</button>
+</div>
+{{end}}
 <table class="apps">
-  <thead><tr>{{range .Cols}}<th{{if .Num}} class="num"{{end}}{{if .Arrow}} aria-sort="{{if eq .Arrow "▲"}}ascending{{else}}descending{{end}}"{{end}}><a class="sort{{if .Arrow}} on{{end}}" href="{{.URL}}">{{.Label}}{{if .Arrow}} <span class="arrow">{{.Arrow}}</span>{{end}}</a></th>{{end}}</tr></thead>
+  <thead><tr>
+    {{if .Resumes}}<th class="check"><input type="checkbox" id="check-all" aria-label="Select all"></th>{{end}}
+    {{range .Cols}}<th{{if .Num}} class="num"{{end}}{{if .Arrow}} aria-sort="{{if eq .Arrow "▲"}}ascending{{else}}descending{{end}}"{{end}}><a class="sort{{if .Arrow}} on{{end}}" href="{{.URL}}">{{.Label}}{{if .Arrow}} <span class="arrow">{{.Arrow}}</span>{{end}}</a></th>{{end}}
+  </tr></thead>
   <tbody>
+  {{$hasResumes := .Resumes}}
   {{range .Apps}}
     <tr>
+      {{if $hasResumes}}<td class="check"><input type="checkbox" name="ids" value="{{.ID}}" aria-label="Select {{.Company}}"></td>{{end}}
       <td><a href="/applications/{{.ID}}">{{.Company}}</a></td>
       <td>{{if .Role}}{{.Role}}{{else}}<span class="muted">—</span>{{end}}</td>
       <td><span class="status {{class .}}">{{label .}}</span></td>
@@ -30,11 +56,29 @@
       <td class="num">{{daysSince .AppliedAt}}</td>
       <td>{{date .LastActivity}}</td>
       <td class="num">{{.MessageCount}}</td>
+      <td>{{if .ResumeID.Valid}}<a href="/resumes/{{.ResumeID.Int64}}/file" target="_blank" rel="noopener">{{.ResumeName}}</a>{{else}}<span class="muted">—</span>{{end}}</td>
     </tr>
   {{end}}
   </tbody>
 </table>
+</form>
+<script>
+(() => {
+  const all = document.getElementById('check-all');
+  if (!all) return;
+  const boxes = [...document.querySelectorAll('input[name="ids"]')];
+  const go = document.getElementById('bulk-go'), count = document.getElementById('bulk-count');
+  const update = () => {
+    const n = boxes.filter(b => b.checked).length;
+    go.disabled = n === 0;
+    count.textContent = n ? n + ' selected' : 'Tick applications to set their resume';
+    all.checked = n === boxes.length; all.indeterminate = n > 0 && n < boxes.length;
+  };
+  all.addEventListener('change', () => { boxes.forEach(b => b.checked = all.checked); update(); });
+  boxes.forEach(b => b.addEventListener('change', update));
+})();
+</script>
 {{else}}
-<p class="empty">{{if or .Filter.Status .Filter.Search}}Nothing matches this filter.{{else}}No applications yet. They'll appear here after the first sync, or you can <a href="/applications/new">add one by hand</a>.{{end}}</p>
+<p class="empty">{{if or .Filter.Status .Filter.Search .Filter.Resume}}Nothing matches this filter.{{else}}No applications yet. They'll appear here after the first sync, or you can <a href="/applications/new">add one by hand</a>.{{end}}</p>
 {{end}}
 {{end}}

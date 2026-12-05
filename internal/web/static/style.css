@@ -100,3 +100,22 @@ details.other summary { cursor: pointer; color: var(--muted); margin-bottom: 10p
 
 pre.body { white-space: pre-wrap; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; font: 14px/1.5 ui-monospace, Menlo, monospace; }
 .empty { color: var(--muted); padding: 30px 0; text-align: center; }
+
+/* resumes */
+.small { font-size: .82rem; }
+.hint { color: var(--warn); }
+.bulkbar { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.bulkbar select { width: auto; min-width: 200px; }
+.search select { width: auto; }
+.apps th.check, .apps td.check { width: 34px; padding-right: 0; }
+.apps input[type=checkbox] { width: auto; }
+.resumes tr.archived td { opacity: .6; }
+.resumes tr:not(.edit-row) td { border-bottom: 0; }
+.resumes .edit-row td { padding-top: 0; }
+.resumes .edit-row summary { cursor: pointer; color: var(--muted); font-size: .82rem; }
+.resume-edit { display: grid; grid-template-columns: 1fr 2fr auto auto; gap: 8px; align-items: end; margin: 8px 0; }
+.resume-edit label { display: grid; gap: 3px; font-size: .82rem; color: var(--muted); }
+.inline-check { display: flex !important; gap: 6px; align-items: center; padding-bottom: 8px; }
+.inline-check input { width: auto; }
+.lowconf { color: var(--muted); }
+.card.upload { margin-top: 20px; }

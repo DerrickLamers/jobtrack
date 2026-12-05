@@ -4,6 +4,7 @@ package web
 import (
 	"context"
 	"crypto/subtle"
+	"database/sql"
 	"embed"
 	"encoding/csv"
 	"errors"
@@ -59,13 +60,19 @@ func (s *Server) Handler() (http.Handler, error) {
 		"dict": func(m store.Message, apps []store.Application) map[string]any {
 			return map[string]any{"M": m, "Apps": apps}
 		},
+		"kb": func(n int) string {
+			if n < 1024*1024 {
+				return fmt.Sprintf("%d KB", (n+1023)/1024)
+			}
+			return fmt.Sprintf("%.1f MB", float64(n)/(1024*1024))
+		},
 		"sameCo": func(a, b string) bool { return b != "" && classify.Key(a) == classify.Key(b) },
 		"kinds": func() []string {
 			return []string{classify.KindApplied, classify.KindRejected, classify.KindInterview, classify.KindOther}
 		},
 	}
 	s.pages = map[string]*template.Template{}
-	for _, p := range []string{"index", "detail", "new", "review", "message"} {
+	for _, p := range []string{"index", "detail", "new", "review", "message", "resumes"} {
 		t, err := template.New("layout.html").Funcs(funcs).ParseFS(assets, "templates/layout.html", "templates/"+p+".html")
 		if err != nil {
 			return nil, fmt.Errorf("parse %s: %w", p, err)
@@ -88,6 +95,12 @@ func (s *Server) Handler() (http.Handler, error) {
 	mux.HandleFunc("GET /applications/{id}", s.detail)
 	mux.HandleFunc("POST /applications/{id}", s.update)
 	mux.HandleFunc("POST /applications/{id}/delete", s.delete)
+	mux.HandleFunc("POST /applications/resume", s.bulkResume)
+	mux.HandleFunc("GET /resumes", s.resumes)
+	mux.HandleFunc("POST /resumes", s.uploadResume)
+	mux.HandleFunc("GET /resumes/{id}/file", s.resumeFile)
+	mux.HandleFunc("POST /resumes/{id}", s.updateResume)
+	mux.HandleFunc("POST /resumes/{id}/delete", s.deleteResume)
 	mux.HandleFunc("GET /review", s.review)
 	mux.HandleFunc("POST /review/{id}", s.resolve)
 	mux.HandleFunc("GET /messages/{id}", s.message)
@@ -251,7 +264,7 @@ func (s *Server) statusClass(a store.Application) string {
 
 func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 	qs := r.URL.Query()
-	f := store.ListFilter{Status: qs.Get("status"), Search: strings.TrimSpace(qs.Get("q"))}
+	f := store.ListFilter{Status: qs.Get("status"), Search: strings.TrimSpace(qs.Get("q")), Resume: qs.Get("resume")}
 	if store.SortColumns[qs.Get("sort")] {
 		f.Sort = qs.Get("sort")
 		f.Desc = qs.Get("dir") == "desc"
@@ -271,14 +284,30 @@ func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 	if counts.Total > 0 {
 		rate = responded * 100 / counts.Total
 	}
+	resumes, err := s.Store.ListResumes(r.Context(), true)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	// The status cards keep the current sort, search and resume filter.
+	statusURLs := map[string]string{}
+	for _, st := range []string{"", "applied", "stale", "interviewing", "rejected", "offer"} {
+		f2 := f
+		f2.Status = st
+		statusURLs[st] = filterURL(f2)
+	}
 	s.render(w, "index", map[string]any{
-		"C":         s.common(r, "Applications", "apps"),
-		"Apps":      apps,
-		"Counts":    counts,
-		"Filter":    f,
-		"Cols":      sortColumns(f),
-		"StaleDays": s.StaleDays,
-		"RespRate":  rate,
+		"C":          s.common(r, "Applications", "apps"),
+		"Apps":       apps,
+		"Counts":     counts,
+		"Filter":     f,
+		"Cols":       sortColumns(f),
+		"StaleDays":  s.StaleDays,
+		"RespRate":   rate,
+		"StatusURLs": statusURLs,
+		"Resumes":    resumes,
+		"LastResume": s.Store.LastResume(r.Context()),
+		"Here":       r.URL.RequestURI(),
 	})
 }
 
@@ -305,6 +334,7 @@ func sortColumns(f store.ListFilter) []column {
 		{"days", "Days", true, true},
 		{"activity", "Last activity", true, false},
 		{"emails", "Emails", true, true},
+		{"resume", "Resume", false, false},
 	}
 	active, desc := f.Sort, f.Desc
 	if active == "" {
@@ -312,13 +342,7 @@ func sortColumns(f store.ListFilter) []column {
 	}
 	cols := make([]column, len(defs))
 	for i, d := range defs {
-		q := url.Values{}
-		if f.Status != "" {
-			q.Set("status", f.Status)
-		}
-		if f.Search != "" {
-			q.Set("q", f.Search)
-		}
+		q := filterValues(store.ListFilter{Status: f.Status, Search: f.Search, Resume: f.Resume})
 		q.Set("sort", d.key)
 		nextDesc := d.descFirst
 		c := column{Label: d.label, Num: d.num}
@@ -356,10 +380,25 @@ func (s *Server) detail(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	picker, last, err := s.resumePicker(r.Context(), a.ResumeID)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	var lastName string
+	for _, res := range picker {
+		if res.ID == last {
+			lastName = res.Name
+		}
+	}
 	s.render(w, "detail", map[string]any{
-		"C":    s.common(r, a.Company, "apps"),
-		"App":  a,
-		"Msgs": msgs,
+		"C":        s.common(r, a.Company, "apps"),
+		"App":      a,
+		"Msgs":     msgs,
+		"Resumes":  picker,
+		"Picked":   a.ResumeID.Int64, // only what's saved; 0 = none
+		"Last":     last,
+		"LastName": lastName,
 	})
 }
 
@@ -385,6 +424,10 @@ func formApp(r *http.Request, a *store.Application) error {
 	a.AppliedAt = d.Add(12 * time.Hour) // midday avoids timezone edge cases
 	a.CompanyKey = classify.Key(a.Company)
 	a.RoleKey = classify.RoleKey(a.Role)
+	a.ResumeID = sql.NullInt64{}
+	if id, err := strconv.ParseInt(r.FormValue("resume_id"), 10, 64); err == nil && id > 0 {
+		a.ResumeID = sql.NullInt64{Int64: id, Valid: true}
+	}
 	return nil
 }
 
@@ -407,6 +450,9 @@ func (s *Server) update(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	if a.ResumeID.Valid {
+		_ = s.Store.SetLastResume(r.Context(), a.ResumeID.Int64)
+	}
 	redirect(w, r, fmt.Sprintf("/applications/%d", id), "flash", "Saved.")
 }
 
@@ -424,9 +470,16 @@ func (s *Server) delete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) newForm(w http.ResponseWriter, r *http.Request) {
+	picker, picked, err := s.resumePicker(r.Context(), sql.NullInt64{})
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
 	s.render(w, "new", map[string]any{
-		"C":     s.common(r, "Add application", "new"),
-		"Today": time.Now(),
+		"C":       s.common(r, "Add application", "new"),
+		"Today":   time.Now(),
+		"Resumes": picker,
+		"Picked":  picked,
 	})
 }
 
@@ -440,6 +493,9 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 	if err := store.CreateApplication(r.Context(), s.Store.DB, a); err != nil {
 		s.fail(w, err)
 		return
+	}
+	if a.ResumeID.Valid {
+		_ = s.Store.SetLastResume(r.Context(), a.ResumeID.Int64)
 	}
 	redirect(w, r, fmt.Sprintf("/applications/%d", a.ID), "flash", "Application added.")
 }
@@ -519,12 +575,12 @@ func (s *Server) exportCSV(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="applications-`+time.Now().Format("2006-01-02")+`.csv"`)
 	cw := csv.NewWriter(w)
-	cw.Write([]string{"Company", "Role", "Status", "Applied", "Days since applied", "Last activity", "Emails", "Source", "Notes"})
+	cw.Write([]string{"Company", "Role", "Status", "Applied", "Days since applied", "Last activity", "Emails", "Resume", "Source", "Notes"})
 	for _, a := range apps {
 		cw.Write([]string{
 			a.Company, a.Role, s.statusLabel(a), a.AppliedAt.Local().Format("2006-01-02"),
 			strconv.Itoa(int(time.Since(a.AppliedAt).Hours() / 24)), a.LastActivity.Local().Format("2006-01-02"),
-			strconv.Itoa(a.MessageCount), a.Source, a.Notes,
+			strconv.Itoa(a.MessageCount), a.ResumeName, a.Source, a.Notes,
 		})
 	}
 	cw.Flush()

@@ -171,6 +171,8 @@ type Application struct {
 	StatusUpdatedAt time.Time
 	Source          string
 	Notes           string
+	ResumeID        sql.NullInt64
+	ResumeName      string // read-only, joined from resumes
 
 	// Populated by list queries.
 	MessageCount int
@@ -178,11 +180,12 @@ type Application struct {
 }
 
 const appCols = `a.id, a.company, a.company_key, a.role, a.role_key, a.status, a.applied_at,
-	a.status_updated_at, a.source, a.notes`
+	a.status_updated_at, a.source, a.notes, a.resume_id,
+	COALESCE((SELECT r.name FROM resumes r WHERE r.id = a.resume_id), '')`
 
 func scanApp(sc interface{ Scan(...any) error }, a *Application, extra ...any) error {
 	dst := []any{&a.ID, &a.Company, &a.CompanyKey, &a.Role, &a.RoleKey, &a.Status, &a.AppliedAt,
-		&a.StatusUpdatedAt, &a.Source, &a.Notes}
+		&a.StatusUpdatedAt, &a.Source, &a.Notes, &a.ResumeID, &a.ResumeName}
 	return sc.Scan(append(dst, extra...)...)
 }
 
@@ -205,9 +208,9 @@ func FindApplicationsByCompany(ctx context.Context, q Q, companyKey string) ([]A
 
 func CreateApplication(ctx context.Context, q Q, a *Application) error {
 	return q.QueryRowContext(ctx, `INSERT INTO applications
-		(company, company_key, role, role_key, status, applied_at, status_updated_at, source, notes)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
-		a.Company, a.CompanyKey, a.Role, a.RoleKey, a.Status, a.AppliedAt, a.StatusUpdatedAt, a.Source, a.Notes,
+		(company, company_key, role, role_key, status, applied_at, status_updated_at, source, notes, resume_id)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+		a.Company, a.CompanyKey, a.Role, a.RoleKey, a.Status, a.AppliedAt, a.StatusUpdatedAt, a.Source, a.Notes, a.ResumeID,
 	).Scan(&a.ID)
 }
 
@@ -244,12 +247,13 @@ type ListFilter struct {
 	Search string
 	Sort   string // a key of SortColumns; "" means applied date
 	Desc   bool
+	Resume string // "", "none", or a resume id
 }
 
 // SortColumns are the columns the dashboard can sort by.
 var SortColumns = map[string]bool{
 	"company": true, "role": true, "status": true, "applied": true,
-	"days": true, "activity": true, "emails": true,
+	"days": true, "activity": true, "emails": true, "resume": true,
 }
 
 // orderBy builds the ORDER BY clause from whitelisted column names only.
@@ -279,6 +283,10 @@ func orderBy(f ListFilter, staleArg string) string {
 		expr = "GREATEST(a.status_updated_at, a.applied_at, COALESCE(max(m.received_at), a.applied_at)) " + dir
 	case "emails":
 		expr = "count(m.id) " + dir + ", a.applied_at DESC"
+	case "resume":
+		// Applications with no resume set always last.
+		expr = `(a.resume_id IS NULL) ASC,
+			lower((SELECT r.name FROM resumes r WHERE r.id = a.resume_id)) ` + dir + `, a.applied_at DESC`
 	default: // "applied"
 		expr = "a.applied_at " + dir
 	}
@@ -303,6 +311,16 @@ func (s *Store) ListApplications(ctx context.Context, f ListFilter, staleDays in
 	if f.Search != "" {
 		args = append(args, "%"+f.Search+"%")
 		where = append(where, fmt.Sprintf("(a.company ILIKE $%d OR a.role ILIKE $%d OR a.notes ILIKE $%d)", len(args), len(args), len(args)))
+	}
+	switch f.Resume {
+	case "":
+	case "none":
+		where = append(where, "a.resume_id IS NULL")
+	default:
+		if id, err := strconv.ParseInt(f.Resume, 10, 64); err == nil {
+			args = append(args, id)
+			where = append(where, fmt.Sprintf("a.resume_id=$%d", len(args)))
+		}
 	}
 	order := "a.applied_at DESC, a.id DESC"
 	if f.Sort != "" {
@@ -366,8 +384,8 @@ func (s *Store) UpdateApplication(ctx context.Context, a *Application) error {
 	_, err := s.DB.ExecContext(ctx, `UPDATE applications SET
 		company=$2, company_key=$3, role=$4, role_key=$5, notes=$6, applied_at=$7,
 		status_updated_at = CASE WHEN status <> $8 THEN now() ELSE status_updated_at END,
-		status=$8, updated_at=now()
-		WHERE id=$1`, a.ID, a.Company, a.CompanyKey, a.Role, a.RoleKey, a.Notes, a.AppliedAt, a.Status)
+		status=$8, resume_id=$9, updated_at=now()
+		WHERE id=$1`, a.ID, a.Company, a.CompanyKey, a.Role, a.RoleKey, a.Notes, a.AppliedAt, a.Status, a.ResumeID)
 	return err
 }
 
