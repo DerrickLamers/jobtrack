@@ -66,14 +66,10 @@ func (s *Store) ListResumes(ctx context.Context, includeArchived bool) ([]Resume
 			r.archived, r.created_at,
 			count(a.id),
 			count(a.id) FILTER (WHERE a.status IN ('rejected','interviewing','offer') OR a.interviewed),
-			count(a.id) FILTER (WHERE a.status IN ('interviewing','offer') OR a.interviewed),
+			count(a.id) FILTER (WHERE a.interviewed),
 			count(a.id) FILTER (WHERE a.status = 'offer')
 		FROM resumes r
-		LEFT JOIN (
-			SELECT ap.id, ap.resume_id, ap.status,
-				EXISTS (SELECT 1 FROM messages m WHERE m.application_id = ap.id AND m.kind = 'interview') AS interviewed
-			FROM applications ap
-		) a ON a.resume_id = r.id
+		LEFT JOIN applications a ON a.resume_id = r.id
 		WHERE $1 OR NOT r.archived
 		GROUP BY r.id
 		ORDER BY r.archived, r.created_at DESC`, includeArchived)

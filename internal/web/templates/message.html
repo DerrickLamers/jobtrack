@@ -3,5 +3,6 @@
 <h1>{{.Msg.Subject}}</h1>
 <p class="meta">{{datetime .Msg.ReceivedAt}} · {{.Msg.FromName}} &lt;{{.Msg.FromAddress}}&gt;</p>
 <p class="meta">Classified as <strong>{{title .Msg.Kind}}</strong>{{if .Msg.Company}} · {{.Msg.Company}}{{end}}{{if .Msg.Role}} · {{.Msg.Role}}{{end}}{{if .Msg.ATS}} · via {{.Msg.ATS}}{{end}} · {{.Msg.ReviewState}}</p>
+{{if .Msg.Reason}}<p class="meta">Why: {{.Msg.Reason}}</p>{{end}}
 <pre class="body">{{.Msg.BodyText}}</pre>
 {{end}}

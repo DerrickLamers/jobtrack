@@ -4,6 +4,7 @@
 package classify
 
 import (
+	"regexp"
 	"strings"
 )
 
@@ -77,6 +78,52 @@ var appliedPhrases = []string{
 	"thanks for your interest in",
 }
 
+// RulesVersion changes whenever the classification rules change in a way that should
+// be re-applied to emails already stored. The app re-checks stored emails at startup
+// when the stored version is older.
+const RulesVersion = 2
+
+// Subjects that mark an email as a confirmation, whatever the body goes on to say
+// about future steps.
+var confirmSubjects = []string{
+	"thank you for applying", "thanks for applying", "thank you for your application",
+	"thanks for your application", "received your", "application received", "application confirmation",
+	"application submitted", "application was sent", "thank you for your interest", "thanks for your interest",
+	"for considering", "we got your application",
+}
+
+// Subjects that mark an email as a next step (interview or assessment).
+var nextStepSubjects = []string{
+	"interview", "assessment", "phone screen", "screening call", "availability",
+	"let's chat", "lets chat", "schedule a", "scheduling",
+}
+
+// Sentences containing these describe what *might* happen ("if you're a fit we'll reach
+// out to schedule a phone screen"), so interview phrases inside them don't count.
+var conditionalMarkers = []string{
+	"if ", "should you", "should your", "should we", "in the event", " may ", " might ",
+	"will reach out", "will be reaching out", "will contact", "will be in touch", "we'll reach out",
+	"we'll be in touch", "we'll contact", "be contacted", "qualified candidates", "candidates who",
+	"candidates whose", "typically", "our process", "process includes", "process consists",
+	"what to expect", "next steps include", "next steps may", "selected candidates", "if selected",
+}
+
+var sentenceSplit = regexp.MustCompile(`[.!?\n]+`)
+
+// definiteInterviewPhrase returns the first interview phrase found in a sentence that
+// isn't describing a hypothetical future step.
+func definiteInterviewPhrase(subject, body string) string {
+	for _, sent := range sentenceSplit.Split(normReplacer.Replace(subject+"\n"+body), -1) {
+		sent = " " + normalize(sent) + " "
+		p := containsAny(sent, interviewPhrases)
+		if p == "" || containsAny(sent, conditionalMarkers) != "" {
+			continue
+		}
+		return p
+	}
+	return ""
+}
+
 // Analyze classifies one email.
 func Analyze(fromName, fromAddr, subject, body string) Result {
 	text := normalize(subject + "\n" + body)
@@ -99,17 +146,26 @@ func Analyze(fromName, fromAddr, subject, body string) Result {
 			}
 		}
 	}
-	interview := containsAny(text, interviewPhrases)
+	viewed := strings.Contains(subj, "was viewed")
+	confirmSubj := containsAny(subj, confirmSubjects)
+	nextStepSubj := containsAny(subj, nextStepSubjects)
+	interview := definiteInterviewPhrase(subject, body)
 	applied := containsAny(text, appliedPhrases)
 
 	switch {
 	case strong > 0:
 		r.Kind, r.Reason = KindRejected, "rejection phrase"
-	case interview != "" && !strings.Contains(subj, "was viewed"):
+	case viewed:
+		r.Kind, r.Reason = KindOther, "application-viewed notice"
+	case confirmSubj != "" && nextStepSubj == "":
+		r.Kind, r.Reason = KindApplied, "confirmation subject: "+confirmSubj
+	case interview != "":
 		r.Kind, r.Reason = KindInterview, "interview phrase: "+interview
+	case nextStepSubj != "" && confirmSubj == "":
+		r.Kind, r.Reason = KindInterview, "next-step subject: "+nextStepSubj
 	case hasUnfortunately && weak >= 3:
 		r.Kind, r.Weak, r.Reason = KindRejected, true, "only soft rejection signals"
-	case applied != "" && !strings.Contains(subj, "was viewed"):
+	case applied != "":
 		r.Kind, r.Reason = KindApplied, "confirmation phrase: "+applied
 	default:
 		r.Kind, r.Reason = KindOther, "no known pattern"

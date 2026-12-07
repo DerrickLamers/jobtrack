@@ -17,6 +17,7 @@ import (
 	"github.com/lamers/jobtrack/internal/graph"
 	"github.com/lamers/jobtrack/internal/store"
 	"github.com/lamers/jobtrack/internal/syncer"
+	"github.com/lamers/jobtrack/internal/tracker"
 	"github.com/lamers/jobtrack/internal/web"
 )
 
@@ -58,6 +59,13 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	defer st.Close()
+
+	// Re-apply classification rules to stored emails if they changed in this version.
+	if rc, err := tracker.Recheck(ctx, st); err != nil {
+		log.Error("re-checking stored emails failed", "error", err)
+	} else if !rc.Skipped {
+		log.Info("re-checked stored emails with updated rules", "checked", rc.Checked, "reclassified", rc.Changed, "applications_updated", rc.AppsUpdated)
+	}
 
 	auth := graph.NewAuth(cfg.TenantID, cfg.ClientID, st, log)
 	client := graph.NewClient(auth)

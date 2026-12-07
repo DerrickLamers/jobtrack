@@ -173,6 +173,7 @@ type Application struct {
 	Notes           string
 	ResumeID        sql.NullInt64
 	ResumeName      string // read-only, joined from resumes
+	Interviewed     bool   // reached an interview or assessment at some point
 
 	// Populated by list queries.
 	MessageCount int
@@ -180,12 +181,12 @@ type Application struct {
 }
 
 const appCols = `a.id, a.company, a.company_key, a.role, a.role_key, a.status, a.applied_at,
-	a.status_updated_at, a.source, a.notes, a.resume_id,
+	a.status_updated_at, a.source, a.notes, a.resume_id, a.interviewed,
 	COALESCE((SELECT r.name FROM resumes r WHERE r.id = a.resume_id), '')`
 
 func scanApp(sc interface{ Scan(...any) error }, a *Application, extra ...any) error {
 	dst := []any{&a.ID, &a.Company, &a.CompanyKey, &a.Role, &a.RoleKey, &a.Status, &a.AppliedAt,
-		&a.StatusUpdatedAt, &a.Source, &a.Notes, &a.ResumeID, &a.ResumeName}
+		&a.StatusUpdatedAt, &a.Source, &a.Notes, &a.ResumeID, &a.Interviewed, &a.ResumeName}
 	return sc.Scan(append(dst, extra...)...)
 }
 
@@ -208,9 +209,9 @@ func FindApplicationsByCompany(ctx context.Context, q Q, companyKey string) ([]A
 
 func CreateApplication(ctx context.Context, q Q, a *Application) error {
 	return q.QueryRowContext(ctx, `INSERT INTO applications
-		(company, company_key, role, role_key, status, applied_at, status_updated_at, source, notes, resume_id)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
-		a.Company, a.CompanyKey, a.Role, a.RoleKey, a.Status, a.AppliedAt, a.StatusUpdatedAt, a.Source, a.Notes, a.ResumeID,
+		(company, company_key, role, role_key, status, applied_at, status_updated_at, source, notes, resume_id, interviewed)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, $11 OR $5 IN ('interviewing','offer')) RETURNING id`,
+		a.Company, a.CompanyKey, a.Role, a.RoleKey, a.Status, a.AppliedAt, a.StatusUpdatedAt, a.Source, a.Notes, a.ResumeID, a.Interviewed,
 	).Scan(&a.ID)
 }
 
@@ -234,6 +235,9 @@ func ApplyEvent(ctx context.Context, q Q, appID int64, kind string, at time.Time
 		status = "rejected"
 	case "interview":
 		status = "interviewing"
+		if _, err := q.ExecContext(ctx, `UPDATE applications SET interviewed=true, updated_at=now() WHERE id=$1`, appID); err != nil {
+			return err
+		}
 	default:
 		return nil
 	}
@@ -384,8 +388,8 @@ func (s *Store) UpdateApplication(ctx context.Context, a *Application) error {
 	_, err := s.DB.ExecContext(ctx, `UPDATE applications SET
 		company=$2, company_key=$3, role=$4, role_key=$5, notes=$6, applied_at=$7,
 		status_updated_at = CASE WHEN status <> $8 THEN now() ELSE status_updated_at END,
-		status=$8, resume_id=$9, updated_at=now()
-		WHERE id=$1`, a.ID, a.Company, a.CompanyKey, a.Role, a.RoleKey, a.Notes, a.AppliedAt, a.Status, a.ResumeID)
+		status=$8, resume_id=$9, interviewed = ($10 OR $8 IN ('interviewing','offer')), updated_at=now()
+		WHERE id=$1`, a.ID, a.Company, a.CompanyKey, a.Role, a.RoleKey, a.Notes, a.AppliedAt, a.Status, a.ResumeID, a.Interviewed)
 	return err
 }
 
@@ -420,6 +424,7 @@ type Message struct {
 	ApplicationID     sql.NullInt64
 	ReviewState       string
 	ReviewReason      string
+	Reason            string // why the rules chose Kind
 }
 
 // InsertMessage stores a message; inserted is false if it was already stored
@@ -431,11 +436,11 @@ func InsertMessage(ctx context.Context, q Q, m *Message) (inserted bool, err err
 	}
 	err = q.QueryRowContext(ctx, `INSERT INTO messages
 		(graph_id, internet_message_id, received_at, from_name, from_address, subject, body_preview,
-		 body_text, kind, company, role, ats, application_id, review_state, review_reason)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+		 body_text, kind, company, role, ats, application_id, review_state, review_reason, reason)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
 		ON CONFLICT DO NOTHING RETURNING id`,
 		m.GraphID, imid, m.ReceivedAt, m.FromName, m.FromAddress, m.Subject, m.BodyPreview,
-		m.BodyText, m.Kind, m.Company, m.Role, m.ATS, m.ApplicationID, m.ReviewState, m.ReviewReason,
+		m.BodyText, m.Kind, m.Company, m.Role, m.ATS, m.ApplicationID, m.ReviewState, m.ReviewReason, m.Reason,
 	).Scan(&m.ID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
@@ -456,12 +461,12 @@ func UpdateMessageReview(ctx context.Context, q Q, id int64, kind, company, role
 }
 
 const msgCols = `id, graph_id, COALESCE(internet_message_id,''), received_at, from_name, from_address, subject,
-	body_preview, body_text, kind, company, role, ats, application_id, review_state, review_reason`
+	body_preview, body_text, kind, company, role, ats, application_id, review_state, review_reason, reason`
 
 func scanMsg(sc interface{ Scan(...any) error }, m *Message) error {
 	return sc.Scan(&m.ID, &m.GraphID, &m.InternetMessageID, &m.ReceivedAt, &m.FromName, &m.FromAddress,
 		&m.Subject, &m.BodyPreview, &m.BodyText, &m.Kind, &m.Company, &m.Role, &m.ATS, &m.ApplicationID,
-		&m.ReviewState, &m.ReviewReason)
+		&m.ReviewState, &m.ReviewReason, &m.Reason)
 }
 
 func (s *Store) listMessages(ctx context.Context, where string, args ...any) ([]Message, error) {

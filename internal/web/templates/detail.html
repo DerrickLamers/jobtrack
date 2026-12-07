@@ -1,6 +1,6 @@
 {{define "content"}}
 <p><a href="/">← All applications</a></p>
-<h1>{{.App.Company}} <span class="status {{class .App}}">{{label .App}}</span></h1>
+<h1>{{.App.Company}} <span class="status {{class .App}}">{{label .App}}</span>{{if and .App.Interviewed (ne .App.Status "interviewing") (ne .App.Status "offer")}} <span class="status reached">Reached interview</span>{{end}}</h1>
 {{if .App.Role}}<p class="sub">{{.App.Role}}</p>{{end}}
 {{if .App.ResumeID.Valid}}<p class="sub small">Resume sent: <a href="/resumes/{{.App.ResumeID.Int64}}/file" target="_blank" rel="noopener">{{.App.ResumeName}}</a></p>{{end}}
 
@@ -30,6 +30,9 @@
         {{$cur := .App.Status}}
         {{range statuses}}<option value="{{.}}" {{if eq . $cur}}selected{{end}}>{{title .}}</option>{{end}}
       </select>
+    </label>
+    <label class="inline-check" title="Turned on by interview or assessment emails and by setting the status to Interviewing or Offer. Kept after a rejection, so resume stats show how far each application got.">
+      <input type="checkbox" name="interviewed" {{if .App.Interviewed}}checked{{end}}> Reached interview or assessment
     </label>
     <label>Applied <input type="date" name="applied_at" value="{{dateInput .App.AppliedAt}}" required></label>
     <label>Resume sent

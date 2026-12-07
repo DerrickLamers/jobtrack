@@ -18,7 +18,7 @@ var ErrDuplicate = errors.New("message already stored")
 // stores it, all in one transaction.
 func Ingest(ctx context.Context, s *store.Store, m *store.Message) error {
 	r := classify.Analyze(m.FromName, m.FromAddress, m.Subject, m.BodyText)
-	m.Kind, m.Company, m.Role, m.ATS = r.Kind, r.Company, r.Role, r.ATS
+	m.Kind, m.Company, m.Role, m.ATS, m.Reason = r.Kind, r.Company, r.Role, r.ATS, r.Reason
 
 	return s.Tx(ctx, func(q store.Q) error {
 		if err := place(ctx, q, m, r.Weak); err != nil {

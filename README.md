@@ -88,12 +88,22 @@ up to 10 MB). Files are stored in Postgres, so your database backups cover them.
   stays accurate. Archive old versions to hide them from the pickers. A resume can only be
   deleted if no application uses it.
 
+## Interviews
+
+Each application has a **Reached interview or assessment** flag, separate from its status,
+so a later rejection doesn't erase it. Interview and assessment emails turn it on, and so does
+setting the status to Interviewing or Offer. You can tick or untick it on the application page.
+The Interviews column on the Resumes page counts this flag.
+
 ## Tuning the rules
 
 Classification is in `internal/classify`. The phrase lists are at the top of
 `classify.go`, sender domains for hiring systems and job boards are in `extract.go`,
 and `classify_test.go` holds realistic sample emails. When an email gets sorted wrong,
-add it as a test case, then adjust the phrases until the test passes.
+add it as a test case, then adjust the phrases until the test passes. Each email's page shows
+*why* it was classified the way it was. When a change should apply to emails already stored,
+bump `RulesVersion` in `classify.go`: on the next start, jobtrack re-checks every email it
+placed on its own (not ones you resolved by hand) and fixes statuses those emails set.
 
 ```sh
 go test ./internal/classify/
@@ -104,5 +114,4 @@ TEST_DATABASE_URL='postgres://postgres@localhost:5432/jobtrack_test?sslmode=disa
 ## Not in v1
 
 - Moving or labeling emails in the mailbox (that would need `Mail.ReadWrite`)
-- Re-running the rules over already-stored emails after you change them
 - LLM fallback for emails the rules can't classify

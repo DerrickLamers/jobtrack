@@ -106,6 +106,8 @@ var (
 	// Subject lines like "Senior Cloud Engineer - Acme" or "Acme | Senior Cloud Engineer"
 	reSubjectSplit = regexp.MustCompile(`^\s*(?P<a>[^|\-–:]{2,90}?)\s+[|\-–]\s+(?P<b>[^|\-–:]{2,90}?)\s*$`)
 
+	rePositionOf = regexp.MustCompile(`(?i)\b(?:position|role)\s+of\s+(?P<role>[^.\n!?;]{3,90}?)\s*(?:[.!?;\n]|\s+(?:at|with)\s|$)`)
+
 	reReplyPrefix = regexp.MustCompile(`(?i)^\s*(?:(?:re|fw|fwd)\s*:\s*)+`)
 
 	reReqID     = regexp.MustCompile(`(?i)\s*(?:\(\s*(?:req(?:uisition)?\s*(?:id)?\s*[:#]?\s*)?[A-Z]{0,4}-?\d{3,}[^)]*\)|\[\s*[A-Z]{0,4}-?\d{3,}\s*\]|#\s*\d{3,}|\b(?:req(?:uisition)?\s*(?:id)?|job\s*id)\s*[:#]?\s*[A-Z]{0,4}-?\d{3,})`)
@@ -148,6 +150,10 @@ func extract(fromName, fromAddr, subject, body, ats string) (company, role strin
 	}
 
 	for _, t := range texts {
+		// "the position of IT Manager - Enterprise Infrastructure." keeps the full title.
+		if m := rePositionOf.FindStringSubmatch(t); m != nil {
+			setRole(m[rePositionOf.SubexpIndex("role")])
+		}
 		if m := reRoleAtCompany.FindStringSubmatch(t); m != nil {
 			if setCompany(m[reRoleAtCompany.SubexpIndex("company")]) {
 				setRole(m[reRoleAtCompany.SubexpIndex("role")])
@@ -298,8 +304,11 @@ func cleanRole(s string) string {
 		}
 		s = t
 	}
-	s = strings.TrimPrefix(s, "the ")
-	s = strings.TrimPrefix(s, "The ")
+	for _, pre := range []string{"the ", "our ", "a ", "an ", "position of ", "role of "} {
+		if strings.HasPrefix(strings.ToLower(s), pre) {
+			s = s[len(pre):]
+		}
+	}
 	s = strings.Trim(s, ` -–:,."'`)
 	for _, suf := range []string{" position", " role", " job", " opening", " opportunity"} {
 		if strings.HasSuffix(strings.ToLower(s), suf) {

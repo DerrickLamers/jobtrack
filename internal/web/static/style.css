@@ -119,3 +119,5 @@ pre.body { white-space: pre-wrap; background: var(--panel); border: 1px solid va
 .inline-check input { width: auto; }
 .lowconf { color: var(--muted); }
 .card.upload { margin-top: 20px; }
+.status.reached { color: var(--s-interviewing); border-style: dashed; }
+.stack .inline-check { display: flex; gap: 6px; align-items: center; color: var(--ink); font-size: .9rem; }

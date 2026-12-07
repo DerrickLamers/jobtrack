@@ -79,6 +79,70 @@ func TestAnalyze(t *testing.T) {
 			body: "Dear Derrick, we regret to inform you that the position has been filled.",
 			kind: KindRejected, company: "Emergent Software", role: "Senior Modern Work Engineer", ats: "",
 		},
+		// Derrick's real false positives (Dec 2026): confirmations that describe future steps.
+		{
+			name:     "elicit confirmation mentioning a phone screen",
+			fromName: "Elicit", fromAddr: "no-reply@ashbyhq.com",
+			subj: "Thanks for applying at Elicit!",
+			body: "Hi Derrick,\r\n\r\nThank you for applying to Elicit. Your application has been received. We will do our best to review it right away. If your experience is a match, we'll reach out to schedule a phone screen.",
+			kind: KindApplied, company: "Elicit", role: "", ats: "Ashby",
+		},
+		{
+			name:     "frankenmuth confirmation asking about availability later",
+			fromName: "Frankenmuth Insurance", fromAddr: "careers@fmins.com",
+			subj: "Thank you for applying to Frankenmuth Insurance",
+			body: "Dear Derrick,We are delighted to have received your application for the position of IT Manager - Enterprise Infrastructure. Should your qualifications match our needs, we will contact you to ask about your availability for an interview.",
+			kind: KindApplied, company: "Frankenmuth Insurance", role: "IT Manager - Enterprise Infrastructure", ats: "",
+		},
+		{
+			name:     "prowess confirmation describing the process",
+			fromName: "Prowess Consulting", fromAddr: "jobs@prowessconsulting.com",
+			subj: "Derrick, we've received your resume",
+			body: "Hello Derrick,\r\n\r\nThank you for your interest in Prowess Consulting. We have received your resume and will be reviewing it shortly. Our process typically includes a phone screen and a technical interview.",
+			kind: KindApplied, company: "Prowess Consulting", role: "", ats: "",
+		},
+		{
+			name:     "velocity confirmation, qualified candidates contacted",
+			fromName: "Velocity Careers", fromAddr: "careers@velocitymsc.com",
+			subj: "Thank you for applying to Velocity A Managed Services Company!",
+			body: "Dear Derrick,\r\n\r\nThank you for considering Velocity in your job search. We have received your application for our Senior Systems Engineer position. Qualified candidates will be contacted to schedule an interview.",
+			kind: KindApplied, company: "Velocity A Managed Services Company", role: "Senior Systems Engineer", ats: "",
+		},
+		{
+			name:     "walker & dunlop confirmation, if selected",
+			fromName: "Walker & Dunlop", fromAddr: "noreply@myworkday.com",
+			subj: "Thank You for Applying",
+			body: "Dear Derrick,\r\n\r\nThank you for your interest in Walker & Dunlop. We are always looking for talented and innovative people. If selected to move forward, a recruiter will contact you to find a time to chat.",
+			kind: KindApplied, company: "Walker & Dunlop", role: "", ats: "Workday",
+		},
+		{
+			name:     "conditional interview line without a confirmation subject",
+			fromName: "Acme", fromAddr: "no-reply@hire.lever.co",
+			subj: "Your application",
+			body: "Thanks for applying. If your background fits, we'll reach out to set up a call.",
+			kind: KindApplied, company: "Acme", role: "", ats: "Lever",
+		},
+		{
+			name:     "emergent online assessment invite is a next step",
+			fromName: "Emergent Software", fromAddr: "careers@emergentsoftware.net",
+			subj: "Emergent's Online Assessment Invite",
+			body: "Hi Derrick,\r\n\r\nThanks for applying to our Senior Modern Work Engineer job posting. After reviewing your application, we would like to invite you to complete an online assessment.",
+			kind: KindInterview, company: "Emergent Software", role: "Senior Modern Work Engineer", ats: "",
+		},
+		{
+			name:     "assessment reminder with no phrase in the body",
+			fromName: "Emergent Software", fromAddr: "careers@emergentsoftware.net",
+			subj: "Online Assessment Reminder",
+			body: "Hi Derrick,\r\n\r\nI wanted to make sure you saw the previous message regarding our assessment.\r\n\r\nLook in your spam folder.",
+			kind: KindInterview, company: "Emergent Software", role: "", ats: "",
+		},
+		{
+			name:     "job board invite to apply is not an interview",
+			fromName: "Indeed", fromAddr: "alert@indeed.com",
+			subj: "You're invited to apply: Systems Administrator",
+			body: "An employer thinks you'd be a great fit. Apply now.",
+			kind: KindOther, company: "", role: "", ats: "Indeed",
+		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

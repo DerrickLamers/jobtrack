@@ -424,6 +424,7 @@ func formApp(r *http.Request, a *store.Application) error {
 	a.AppliedAt = d.Add(12 * time.Hour) // midday avoids timezone edge cases
 	a.CompanyKey = classify.Key(a.Company)
 	a.RoleKey = classify.RoleKey(a.Role)
+	a.Interviewed = r.FormValue("interviewed") == "on"
 	a.ResumeID = sql.NullInt64{}
 	if id, err := strconv.ParseInt(r.FormValue("resume_id"), 10, 64); err == nil && id > 0 {
 		a.ResumeID = sql.NullInt64{Int64: id, Valid: true}

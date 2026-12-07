@@ -279,3 +279,98 @@ func TestResumes(t *testing.T) {
 		t.Fatalf("archiving cleared the application's resume")
 	}
 }
+
+// TestRecheckFixesOldInterviewMisfires recreates the state the v1 rules left behind:
+// confirmation emails stored as "interview", plus a real assessment invite and a
+// manually tracked interview, then checks the startup re-check repairs it.
+func TestRecheckFixesOldInterviewMisfires(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+
+	app := func(company, status string, statusAt time.Time, interviewed bool) int64 {
+		a := &store.Application{Company: company, CompanyKey: company, Status: status, AppliedAt: base,
+			StatusUpdatedAt: statusAt, Source: "email", Interviewed: interviewed}
+		if err := store.CreateApplication(ctx, s.DB, a); err != nil {
+			t.Fatal(err)
+		}
+		return a.ID
+	}
+	stored := func(appID int64, id string, day int, kind, subj, body string) {
+		m := msg(id, day, "Recruiting", "careers@example.com", subj, body)
+		m.Kind, m.ReviewState = kind, "auto"
+		m.ApplicationID = sql.NullInt64{Int64: appID, Valid: true}
+		if _, err := store.InsertMessage(ctx, s.DB, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Elicit: status was set to Interviewing by the misfiring confirmation email.
+	elicit := app("elicit", "interviewing", base.AddDate(0, 0, 1), true)
+	stored(elicit, "el", 1, "interview", "Thanks for applying at Elicit!",
+		"Thank you for applying to Elicit. If your experience is a match, we'll reach out to schedule a phone screen.")
+
+	// Walker & Dunlop: misfired confirmation, then a real rejection set the status.
+	wd := app("walkerdunlop", "rejected", base.AddDate(0, 0, 8), true)
+	stored(wd, "wd1", 1, "interview", "Thank You for Applying",
+		"If selected to move forward, a recruiter will contact you to find a time to chat.")
+	stored(wd, "wd2", 8, "rejected", "Update", "We have decided to move forward with other candidates.")
+
+	// Emergent: a genuine assessment invite, later rejected. Should stay "reached".
+	em := app("emergent", "rejected", base.AddDate(0, 0, 9), true)
+	stored(em, "em1", 3, "interview", "Emergent's Online Assessment Invite",
+		"After reviewing your application, we would like to invite you to complete an online assessment.")
+	stored(em, "em2", 9, "rejected", "Update", "We will not be moving forward.")
+
+	// Inductive Automation: interview tracked by hand (no interview email), then rejected
+	// by hand. Untouched by the re-check; Derrick ticks "Reached interview" himself.
+	ia := app("inductiveautomation", "rejected", time.Now(), false)
+	stored(ia, "ia1", 0, "applied", "Thank you for applying", "We received your application.")
+
+	// Prowess: misfire, but Derrick had already reset the status to Applied by hand.
+	pr := app("prowess", "applied", time.Now(), true)
+	stored(pr, "pr1", 2, "interview", "Derrick, we've received your resume",
+		"We have received your resume. Our process typically includes a phone screen.")
+
+	rc, err := Recheck(ctx, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rc.Changed != 3 || rc.AppsUpdated != 3 {
+		t.Fatalf("recheck: %+v", rc)
+	}
+
+	check := func(id int64, status string, interviewed bool) {
+		t.Helper()
+		a, err := s.GetApplication(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a.Status != status || a.Interviewed != interviewed {
+			t.Errorf("%s: status=%s interviewed=%v, want %s/%v", a.Company, a.Status, a.Interviewed, status, interviewed)
+		}
+	}
+	check(elicit, "applied", false)
+	check(wd, "rejected", false)
+	check(em, "rejected", true)
+	check(ia, "rejected", false)
+	check(pr, "applied", false)
+
+	// Runs once per rules version.
+	if rc, _ := Recheck(ctx, s); !rc.Skipped {
+		t.Fatalf("second run should be skipped")
+	}
+
+	// Manual control: ticking the box sticks after a rejection; Interviewing forces it on.
+	a, _ := s.GetApplication(ctx, ia)
+	a.Interviewed = true
+	if err := s.UpdateApplication(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	check(ia, "rejected", true)
+	a, _ = s.GetApplication(ctx, elicit)
+	a.Status, a.Interviewed = "interviewing", false
+	if err := s.UpdateApplication(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	check(elicit, "interviewing", true)
+}
