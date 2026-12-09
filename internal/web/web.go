@@ -50,6 +50,14 @@ func (s *Server) Handler() (http.Handler, error) {
 			}
 			return t.Local().Format("Jan 2, 2006")
 		},
+		// shortdate drops the year for dates in the current year (dashboard columns).
+		"shortdate": func(t time.Time) string {
+			t = t.Local()
+			if t.Year() == time.Now().Year() {
+				return t.Format("Jan 2")
+			}
+			return t.Format("Jan 2, 2006")
+		},
 		"datetime":  func(t time.Time) string { return t.Local().Format("Jan 2, 2006 3:04 PM") },
 		"dateInput": func(t time.Time) string { return t.Local().Format("2006-01-02") },
 		"daysSince": func(t time.Time) int { return int(time.Since(t).Hours() / 24) },

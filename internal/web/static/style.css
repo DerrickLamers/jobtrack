@@ -14,8 +14,8 @@
 body { margin: 0; background: var(--bg); color: var(--ink); }
 a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
-main { max-width: 1150px; margin: 0 auto; padding: 20px; }
-footer { max-width: 1150px; margin: 0 auto; padding: 0 20px 30px; }
+main { max-width: 1320px; margin: 0 auto; padding: 20px; }
+footer { max-width: 1320px; margin: 0 auto; padding: 0 20px 30px; }
 h1 { font-size: 1.5rem; margin: .2em 0 .3em; display: flex; gap: .6em; align-items: center; flex-wrap: wrap; }
 h2 { font-size: 1.05rem; margin: 0 0 .7em; }
 h3 { font-size: 1rem; margin: .2em 0; }
@@ -121,3 +121,15 @@ pre.body { white-space: pre-wrap; background: var(--panel); border: 1px solid va
 .card.upload { margin-top: 20px; }
 .status.reached { color: var(--s-interviewing); border-style: dashed; }
 .stack .inline-check { display: flex; gap: 6px; align-items: center; color: var(--ink); font-size: .9rem; }
+
+/* dashboard column sizing: dates, status, company and resume stay on one line;
+   Role takes the remaining width and wraps. */
+.table-wrap { overflow-x: auto; border-radius: 10px; }
+.apps th { white-space: nowrap; }
+.apps td.nowrap, .apps td.num { white-space: nowrap; }
+.apps td.company, .apps td.resume { white-space: nowrap; }
+.apps td.company a, .apps td.resume a { display: inline-block; max-width: 210px; overflow: hidden;
+  text-overflow: ellipsis; vertical-align: bottom; }
+.apps td.resume a { max-width: 160px; }
+.apps td.role { width: 100%; min-width: 220px; }
+.apps th, .apps td { padding-left: 10px; padding-right: 10px; }

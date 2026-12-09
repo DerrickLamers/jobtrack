@@ -39,6 +39,7 @@
   <button class="small" id="bulk-go" disabled>Set resume</button>
 </div>
 {{end}}
+<div class="table-wrap">
 <table class="apps">
   <thead><tr>
     {{if .Resumes}}<th class="check"><input type="checkbox" id="check-all" aria-label="Select all"></th>{{end}}
@@ -49,18 +50,19 @@
   {{range .Apps}}
     <tr>
       {{if $hasResumes}}<td class="check"><input type="checkbox" name="ids" value="{{.ID}}" aria-label="Select {{.Company}}"></td>{{end}}
-      <td><a href="/applications/{{.ID}}">{{.Company}}</a></td>
-      <td>{{if .Role}}{{.Role}}{{else}}<span class="muted">—</span>{{end}}</td>
-      <td><span class="status {{class .}}">{{label .}}</span></td>
-      <td>{{date .AppliedAt}}</td>
+      <td class="company"><a href="/applications/{{.ID}}" title="{{.Company}}">{{.Company}}</a></td>
+      <td class="role">{{if .Role}}{{.Role}}{{else}}<span class="muted">—</span>{{end}}</td>
+      <td class="nowrap"><span class="status {{class .}}">{{label .}}</span></td>
+      <td class="nowrap" title="{{date .AppliedAt}}">{{shortdate .AppliedAt}}</td>
       <td class="num">{{daysSince .AppliedAt}}</td>
-      <td>{{date .LastActivity}}</td>
+      <td class="nowrap" title="{{date .LastActivity}}">{{shortdate .LastActivity}}</td>
       <td class="num">{{.MessageCount}}</td>
-      <td>{{if .ResumeID.Valid}}<a href="/resumes/{{.ResumeID.Int64}}/file" target="_blank" rel="noopener">{{.ResumeName}}</a>{{else}}<span class="muted">—</span>{{end}}</td>
+      <td class="resume">{{if .ResumeID.Valid}}<a href="/resumes/{{.ResumeID.Int64}}/file" target="_blank" rel="noopener" title="{{.ResumeName}}">{{.ResumeName}}</a>{{else}}<span class="muted">—</span>{{end}}</td>
     </tr>
   {{end}}
   </tbody>
 </table>
+</div>
 </form>
 <script>
 (() => {
