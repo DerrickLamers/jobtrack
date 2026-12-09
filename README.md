@@ -1,6 +1,6 @@
 # jobtrack
 
-A self-hosted tracker for a job search. It watches the Microsoft 365 mail folder where you
+A self-hosted job tracker. It watches the Microsoft 365 mail folder where you
 file application emails and keeps a record of every application: when you applied, which
 resume you sent, the job posting, and whether you heard back.
 
