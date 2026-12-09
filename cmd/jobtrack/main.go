@@ -15,6 +15,7 @@ import (
 
 	"github.com/lamers/jobtrack/internal/config"
 	"github.com/lamers/jobtrack/internal/graph"
+	"github.com/lamers/jobtrack/internal/posting"
 	"github.com/lamers/jobtrack/internal/store"
 	"github.com/lamers/jobtrack/internal/syncer"
 	"github.com/lamers/jobtrack/internal/tracker"
@@ -67,13 +68,21 @@ func run(log *slog.Logger) error {
 		log.Info("re-checked stored emails with updated rules", "checked", rc.Checked, "reclassified", rc.Changed, "applications_updated", rc.AppsUpdated)
 	}
 
+	// One time: find posting links in emails stored before posting capture existed.
+	if n, err := tracker.BackfillPostingLinks(ctx, st); err != nil {
+		log.Error("scanning stored emails for posting links failed", "error", err)
+	} else if n > 0 {
+		log.Info("found job posting links in stored emails; descriptions will be fetched after each sync", "applications", n)
+	}
+
 	auth := graph.NewAuth(cfg.TenantID, cfg.ClientID, st, log)
 	client := graph.NewClient(auth)
-	sy := syncer.New(st, auth, client, cfg.MailFolder, log)
+	fetcher := posting.New()
+	sy := syncer.New(st, auth, client, fetcher, cfg.MailFolder, log)
 	auth.OnSignedIn(sy.Trigger)
 
 	srv := &web.Server{
-		Store: st, Auth: auth, Syncer: sy, StaleDays: cfg.StaleDays,
+		Store: st, Auth: auth, Syncer: sy, Postings: fetcher, StaleDays: cfg.StaleDays,
 		User: cfg.BasicAuthUser, Pass: cfg.BasicAuthPass, Log: log,
 	}
 	h, err := srv.Handler()

@@ -20,6 +20,7 @@ import (
 
 	"github.com/lamers/jobtrack/internal/classify"
 	"github.com/lamers/jobtrack/internal/graph"
+	"github.com/lamers/jobtrack/internal/posting"
 	"github.com/lamers/jobtrack/internal/store"
 	"github.com/lamers/jobtrack/internal/syncer"
 	"github.com/lamers/jobtrack/internal/tracker"
@@ -32,6 +33,7 @@ type Server struct {
 	Store     *store.Store
 	Auth      *graph.Auth
 	Syncer    *syncer.Syncer
+	Postings  *posting.Fetcher
 	StaleDays int
 	User      string
 	Pass      string
@@ -80,7 +82,7 @@ func (s *Server) Handler() (http.Handler, error) {
 		},
 	}
 	s.pages = map[string]*template.Template{}
-	for _, p := range []string{"index", "detail", "new", "review", "message", "resumes"} {
+	for _, p := range []string{"index", "detail", "new", "review", "message", "resumes", "capture", "capture-setup"} {
 		t, err := template.New("layout.html").Funcs(funcs).ParseFS(assets, "templates/layout.html", "templates/"+p+".html")
 		if err != nil {
 			return nil, fmt.Errorf("parse %s: %w", p, err)
@@ -104,6 +106,11 @@ func (s *Server) Handler() (http.Handler, error) {
 	mux.HandleFunc("POST /applications/{id}", s.update)
 	mux.HandleFunc("POST /applications/{id}/delete", s.delete)
 	mux.HandleFunc("POST /applications/resume", s.bulkResume)
+	mux.HandleFunc("POST /applications/{id}/posting", s.postingAction)
+	mux.HandleFunc("GET /capture", s.capturePage)
+	mux.HandleFunc("GET /capture/setup", s.captureSetup)
+	mux.HandleFunc("POST /capture/parse", s.captureParse)
+	mux.HandleFunc("POST /capture", s.captureSave)
 	mux.HandleFunc("GET /resumes", s.resumes)
 	mux.HandleFunc("POST /resumes", s.uploadResume)
 	mux.HandleFunc("GET /resumes/{id}/file", s.resumeFile)
@@ -225,11 +232,17 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 
 func redirect(w http.ResponseWriter, r *http.Request, path, key, msg string) {
 	if msg != "" {
+		// Keep any #anchor after the query string, or the browser treats the message as
+		// part of the anchor.
+		frag := ""
+		if i := strings.Index(path, "#"); i >= 0 {
+			path, frag = path[:i], path[i:]
+		}
 		sep := "?"
 		if strings.Contains(path, "?") {
 			sep = "&"
 		}
-		path += sep + key + "=" + url.QueryEscape(msg)
+		path += sep + key + "=" + url.QueryEscape(msg) + frag
 	}
 	http.Redirect(w, r, path, http.StatusSeeOther)
 }
@@ -399,7 +412,14 @@ func (s *Server) detail(w http.ResponseWriter, r *http.Request) {
 			lastName = res.Name
 		}
 	}
+	post, err := s.Store.GetPosting(r.Context(), id)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
 	s.render(w, "detail", map[string]any{
+		"Posting":  post,
+		"Pending":  post.URL != "" && post.Text == "" && post.Attempts < store.MaxPostingAttempts,
 		"C":        s.common(r, a.Company, "apps"),
 		"App":      a,
 		"Msgs":     msgs,
@@ -493,7 +513,7 @@ func (s *Server) newForm(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) create(w http.ResponseWriter, r *http.Request) {
-	a := &store.Application{Source: "manual"}
+	a := &store.Application{Source: "manual", PostingURL: strings.TrimSpace(r.FormValue("posting_url"))}
 	if err := formApp(r, a); err != nil {
 		redirect(w, r, "/applications/new", "error", err.Error())
 		return
@@ -506,7 +526,12 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 	if a.ResumeID.Valid {
 		_ = s.Store.SetLastResume(r.Context(), a.ResumeID.Int64)
 	}
-	redirect(w, r, fmt.Sprintf("/applications/%d", a.ID), "flash", "Application added.")
+	msg := "Application added."
+	if a.PostingURL != "" {
+		s.captureAsync(a.ID, a.PostingURL)
+		msg = "Application added. Fetching the job posting in the background; reload in a few seconds."
+	}
+	redirect(w, r, fmt.Sprintf("/applications/%d", a.ID), "flash", msg)
 }
 
 func (s *Server) review(w http.ResponseWriter, r *http.Request) {
@@ -584,12 +609,12 @@ func (s *Server) exportCSV(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="applications-`+time.Now().Format("2006-01-02")+`.csv"`)
 	cw := csv.NewWriter(w)
-	cw.Write([]string{"Company", "Role", "Status", "Applied", "Days since applied", "Last activity", "Emails", "Resume", "Source", "Notes"})
+	cw.Write([]string{"Company", "Role", "Status", "Applied", "Days since applied", "Last activity", "Emails", "Resume", "Posting link", "Source", "Notes"})
 	for _, a := range apps {
 		cw.Write([]string{
 			a.Company, a.Role, s.statusLabel(a), a.AppliedAt.Local().Format("2006-01-02"),
 			strconv.Itoa(int(time.Since(a.AppliedAt).Hours() / 24)), a.LastActivity.Local().Format("2006-01-02"),
-			strconv.Itoa(a.MessageCount), a.ResumeName, a.Source, a.Notes,
+			strconv.Itoa(a.MessageCount), a.ResumeName, a.PostingURL, a.Source, a.Notes,
 		})
 	}
 	cw.Flush()

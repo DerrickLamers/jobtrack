@@ -5,16 +5,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"html"
 	"log/slog"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/lamers/jobtrack/internal/graph"
+	"github.com/lamers/jobtrack/internal/posting"
 	"github.com/lamers/jobtrack/internal/store"
+	"github.com/lamers/jobtrack/internal/textutil"
 	"github.com/lamers/jobtrack/internal/tracker"
 )
 
@@ -31,6 +31,7 @@ type Syncer struct {
 	client *graph.Client
 	folder string
 	log    *slog.Logger
+	fetch  *posting.Fetcher
 
 	trigger chan struct{}
 	runMu   sync.Mutex // one sync at a time
@@ -40,8 +41,8 @@ type Syncer struct {
 	folderID string
 }
 
-func New(s *store.Store, auth *graph.Auth, client *graph.Client, folder string, log *slog.Logger) *Syncer {
-	return &Syncer{store: s, auth: auth, client: client, folder: folder, log: log, trigger: make(chan struct{}, 1)}
+func New(s *store.Store, auth *graph.Auth, client *graph.Client, fetch *posting.Fetcher, folder string, log *slog.Logger) *Syncer {
+	return &Syncer{store: s, auth: auth, client: client, fetch: fetch, folder: folder, log: log, trigger: make(chan struct{}, 1)}
 }
 
 func (s *Syncer) Status() Status {
@@ -86,6 +87,10 @@ func (s *Syncer) runAndRecord(ctx context.Context) {
 		s.status.LastError = err.Error()
 	}
 	s.mu.Unlock()
+
+	// Fetch job descriptions for links found in emails (runs even if the mail sync
+	// failed, since it doesn't need Microsoft).
+	tracker.CapturePending(ctx, s.store, s.fetch, s.log)
 
 	switch {
 	case errors.Is(err, graph.ErrNeedsLogin):
@@ -160,7 +165,7 @@ func (s *Syncer) SyncOnce(ctx context.Context) (int, error) {
 	for _, gm := range msgs {
 		body := gm.Body.Content
 		if strings.EqualFold(gm.Body.ContentType, "html") {
-			body = HTMLToText(body)
+			body = textutil.HTMLToText(body)
 		}
 		if len(body) > 50000 {
 			body = body[:50000]
@@ -193,20 +198,4 @@ func (s *Syncer) SyncOnce(ctx context.Context) (int, error) {
 		}
 	}
 	return added, nil
-}
-
-var (
-	reDropBlocks = regexp.MustCompile(`(?is)<(script|style|head)[^>]*>.*?</(script|style|head)>`)
-	reBreaks     = regexp.MustCompile(`(?i)<\s*(br|/p|/div|/tr|/li|/h[1-6])[^>]*>`)
-	reTags       = regexp.MustCompile(`<[^>]+>`)
-	reBlankLines = regexp.MustCompile(`\n[ \t]*\n(?:[ \t]*\n)+`)
-)
-
-// HTMLToText is a fallback for when Graph returns HTML despite the text preference.
-func HTMLToText(s string) string {
-	s = reDropBlocks.ReplaceAllString(s, "")
-	s = reBreaks.ReplaceAllString(s, "\n")
-	s = reTags.ReplaceAllString(s, "")
-	s = html.UnescapeString(s)
-	return strings.TrimSpace(reBlankLines.ReplaceAllString(s, "\n\n"))
 }

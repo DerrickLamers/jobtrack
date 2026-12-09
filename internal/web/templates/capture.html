@@ -1,0 +1,56 @@
+{{define "content"}}
+<h1>Save job posting</h1>
+<p class="muted" id="capture-status">{{if .URL}}Review and save.{{else}}Waiting for the page… If you opened this directly, use the <a href="/capture/setup">bookmark button</a> on a posting instead, or paste below.{{end}}</p>
+<p class="reason" id="capture-note" hidden></p>
+
+<form method="post" action="/capture" class="stack capture-form">
+  <input type="hidden" name="source" id="f-source" value="">
+  <label>Posting link <input type="url" name="url" id="f-url" value="{{.URL}}"></label>
+  <label>Attach to
+    <select name="application_id" id="f-app">
+      <option value="0">New application</option>
+      {{range .Apps}}<option value="{{.ID}}" data-company="{{.Company}}">{{.Company}}{{if .Role}} · {{.Role}}{{end}} ({{date .AppliedAt}}){{if .HasPosting}} — has a posting{{end}}</option>{{end}}
+    </select>
+  </label>
+  <div class="new-only cols2">
+    <label>Company <input name="company" id="f-company"></label>
+    <label>Role <input name="role" id="f-role"></label>
+  </div>
+  <label>Description <textarea name="text" id="f-text" rows="18" required></textarea></label>
+  <div class="actions"><button>Save</button> <span class="muted small" id="f-src-label"></span></div>
+</form>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const status = $('capture-status'), note = $('capture-note'), app = $('f-app');
+  const toggleNew = () => document.querySelectorAll('.new-only input').forEach(i => {
+    i.closest('.new-only').style.display = app.value === '0' ? '' : 'none';
+    i.required = app.value === '0' && i.name === 'company';
+  });
+  app.addEventListener('change', toggleNew); toggleNew();
+
+  window.addEventListener('message', async e => {
+    // Only accept the page data from the window that opened us (the bookmark button).
+    if (!window.opener || e.source !== window.opener || typeof e.data !== 'object' || !e.data) return;
+    status.textContent = 'Reading the posting…';
+    try {
+      const res = await fetch('/capture/parse', {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({url: String(e.data.url || ''), title: String(e.data.title || ''),
+          text: String(e.data.text || ''), ld: Array.isArray(e.data.ld) ? e.data.ld.map(String) : []})});
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const p = await res.json();
+      $('f-url').value = p.url || ''; $('f-company').value = p.company || ''; $('f-role').value = p.title || '';
+      $('f-text').value = p.text || ''; $('f-source').value = p.source || '';
+      $('f-src-label').textContent = p.source ? 'Captured from: ' + p.source : '';
+      if (p.matchId) { app.value = String(p.matchId); toggleNew(); }
+      status.textContent = p.matchId ? 'Matched to an existing application; check it and save.' : 'Check the details and save.';
+      if (p.note) { note.textContent = p.note; note.hidden = false; }
+    } catch (err) {
+      status.textContent = 'Couldn’t read the posting (' + err.message + '). You can paste the description below.';
+    }
+  });
+  if (window.opener) window.opener.postMessage('jobtrack-ready', '*');
+})();
+</script>
+{{end}}

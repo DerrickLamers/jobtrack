@@ -50,10 +50,69 @@
   </form>
 </section>
 </div>
+
+<section class="card posting" id="posting">
+  <h2>Job posting</h2>
+  {{if .Posting.Text}}
+    <p class="meta">
+      Captured {{datetime .Posting.CapturedAt.Time}} · {{.Posting.Source}}
+      {{if .Posting.URL}} · <a href="{{.Posting.URL}}" target="_blank" rel="noopener">Open original</a>{{end}}
+    </p>
+    <div class="posting-text" id="posting-text"><pre>{{.Posting.Text}}</pre></div>
+    <button type="button" class="link small" id="posting-toggle">Show full description</button>
+    <details class="posting-replace">
+      <summary>Replace or remove</summary>
+      {{template "postingForms" .}}
+      <form method="post" action="/applications/{{.App.ID}}/posting" onsubmit="return confirm('Remove the saved job posting?')">
+        <input type="hidden" name="action" value="clear"><button class="danger small">Remove posting</button>
+      </form>
+    </details>
+  {{else}}
+    {{if .Posting.URL}}
+      <p class="meta">Link: <a href="{{.Posting.URL}}" target="_blank" rel="noopener">{{.Posting.URL}}</a></p>
+      {{if .Pending}}{{if .Posting.Error}}<p class="reason">Last try failed: {{.Posting.Error}} jobtrack will try again on the next sync.</p>{{else}}<p class="muted small">jobtrack will fetch the description on the next sync, or click Fetch now.</p>{{end}}
+      {{else if .Posting.Error}}<p class="reason">Couldn't fetch it: {{.Posting.Error}}</p>{{end}}
+    {{else}}
+      <p class="muted">No posting saved yet. Postings often disappear once a role closes, so save it while it's up.</p>
+    {{end}}
+    {{template "postingForms" .}}
+  {{end}}
+</section>
+<script>
+(() => {
+  const box = document.getElementById('posting-text'), btn = document.getElementById('posting-toggle');
+  if (!box) return;
+  if (box.scrollHeight <= box.clientHeight + 4) { btn.remove(); return; }
+  btn.addEventListener('click', () => {
+    const open = box.classList.toggle('open');
+    btn.textContent = open ? 'Show less' : 'Show full description';
+  });
+})();
+</script>
 <script>
 document.querySelectorAll('.use-last').forEach(b => b.addEventListener('click', () => {
   const sel = b.closest('label').querySelector('select');
   sel.value = b.dataset.id; b.remove();
 }));
 </script>
+{{end}}
+
+{{define "postingForms"}}
+<div class="posting-forms">
+  <form method="post" action="/applications/{{.App.ID}}/posting" class="posting-fetch">
+    <input type="hidden" name="action" value="fetch">
+    <label>Posting link <input type="url" name="url" value="{{.Posting.URL}}" placeholder="https://boards.greenhouse.io/… or linkedin.com/jobs/view/…" required></label>
+    <button>Fetch</button>
+  </form>
+  <details>
+    <summary>Or paste the description</summary>
+    <form method="post" action="/applications/{{.App.ID}}/posting" class="stack">
+      <input type="hidden" name="action" value="save">
+      <input type="hidden" name="url" value="{{.Posting.URL}}">
+      <textarea name="text" rows="10" placeholder="Paste the full job description" required></textarea>
+      <button>Save description</button>
+    </form>
+  </details>
+  <p class="muted small">On a page jobtrack can't fetch, use the <a href="/capture/setup">bookmark button</a>.</p>
+</div>
 {{end}}

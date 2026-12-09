@@ -174,6 +174,8 @@ type Application struct {
 	ResumeID        sql.NullInt64
 	ResumeName      string // read-only, joined from resumes
 	Interviewed     bool   // reached an interview or assessment at some point
+	PostingURL      string
+	HasPosting      bool // description captured (text itself is loaded by GetPosting)
 
 	// Populated by list queries.
 	MessageCount int
@@ -181,12 +183,12 @@ type Application struct {
 }
 
 const appCols = `a.id, a.company, a.company_key, a.role, a.role_key, a.status, a.applied_at,
-	a.status_updated_at, a.source, a.notes, a.resume_id, a.interviewed,
+	a.status_updated_at, a.source, a.notes, a.resume_id, a.interviewed, a.posting_url, a.posting_text <> '',
 	COALESCE((SELECT r.name FROM resumes r WHERE r.id = a.resume_id), '')`
 
 func scanApp(sc interface{ Scan(...any) error }, a *Application, extra ...any) error {
 	dst := []any{&a.ID, &a.Company, &a.CompanyKey, &a.Role, &a.RoleKey, &a.Status, &a.AppliedAt,
-		&a.StatusUpdatedAt, &a.Source, &a.Notes, &a.ResumeID, &a.Interviewed, &a.ResumeName}
+		&a.StatusUpdatedAt, &a.Source, &a.Notes, &a.ResumeID, &a.Interviewed, &a.PostingURL, &a.HasPosting, &a.ResumeName}
 	return sc.Scan(append(dst, extra...)...)
 }
 
@@ -209,9 +211,9 @@ func FindApplicationsByCompany(ctx context.Context, q Q, companyKey string) ([]A
 
 func CreateApplication(ctx context.Context, q Q, a *Application) error {
 	return q.QueryRowContext(ctx, `INSERT INTO applications
-		(company, company_key, role, role_key, status, applied_at, status_updated_at, source, notes, resume_id, interviewed)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, $11 OR $5 IN ('interviewing','offer')) RETURNING id`,
-		a.Company, a.CompanyKey, a.Role, a.RoleKey, a.Status, a.AppliedAt, a.StatusUpdatedAt, a.Source, a.Notes, a.ResumeID, a.Interviewed,
+		(company, company_key, role, role_key, status, applied_at, status_updated_at, source, notes, resume_id, interviewed, posting_url)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, $11 OR $5 IN ('interviewing','offer'), $12) RETURNING id`,
+		a.Company, a.CompanyKey, a.Role, a.RoleKey, a.Status, a.AppliedAt, a.StatusUpdatedAt, a.Source, a.Notes, a.ResumeID, a.Interviewed, a.PostingURL,
 	).Scan(&a.ID)
 }
 
@@ -314,7 +316,8 @@ func (s *Store) ListApplications(ctx context.Context, f ListFilter, staleDays in
 	}
 	if f.Search != "" {
 		args = append(args, "%"+f.Search+"%")
-		where = append(where, fmt.Sprintf("(a.company ILIKE $%d OR a.role ILIKE $%d OR a.notes ILIKE $%d)", len(args), len(args), len(args)))
+		n := len(args)
+		where = append(where, fmt.Sprintf("(a.company ILIKE $%d OR a.role ILIKE $%d OR a.notes ILIKE $%d OR a.posting_text ILIKE $%d)", n, n, n, n))
 	}
 	switch f.Resume {
 	case "":

@@ -88,6 +88,29 @@ up to 10 MB). Files are stored in Postgres, so your database backups cover them.
   stays accurate. Archive old versions to hide them from the pickers. A resume can only be
   deleted if no application uses it.
 
+## Job postings
+
+Each application can keep a copy of its job posting, so you still have the description
+after the employer takes it down (often right before an interview or callback).
+
+- **From emails, automatically.** If a confirmation email links to the posting (LinkedIn's
+  always do; Greenhouse, Lever, Ashby and Workday links are recognised too), jobtrack saves
+  the link and fetches the description after the next sync. It tries up to 3 times.
+  The first time this version starts, it also scans emails you already have.
+- **Paste a link** in the Job posting section of an application (or on the Add form) and
+  click Fetch. Greenhouse, Lever, Ashby and Workday are read through their public job-board
+  APIs, LinkedIn through its public job page, and other sites through the job data most
+  careers pages include for search engines, falling back to the page text.
+- **Bookmark button** (see the Bookmark button page): drag it to your bookmarks bar, then
+  click it on any posting. It sends the page to jobtrack, which matches it to an application
+  for you to confirm. This works on pages a server can't fetch (sign-in or JavaScript only).
+  Select just the description first on cluttered pages; only the selection is sent.
+- **Paste the text** directly as a last resort.
+
+Dashboard search also searches posting text, e.g. "Terraform" finds every application whose
+posting mentions it. jobtrack only fetches public internet addresses, never private or
+local ones, since links can arrive in emails.
+
 ## Interviews
 
 Each application has a **Reached interview or assessment** flag, separate from its status,

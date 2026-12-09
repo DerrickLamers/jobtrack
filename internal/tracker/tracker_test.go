@@ -4,11 +4,16 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"io"
+	"log/slog"
+	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/lamers/jobtrack/internal/posting"
 	"github.com/lamers/jobtrack/internal/store"
 )
 
@@ -373,4 +378,90 @@ func TestRecheckFixesOldInterviewMisfires(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(elicit, "interviewing", true)
+}
+
+type cannedNet map[string]string
+
+func (c cannedNet) RoundTrip(r *http.Request) (*http.Response, error) {
+	body, ok := c[r.URL.String()]
+	code := http.StatusOK
+	if !ok {
+		code, body = http.StatusNotFound, ""
+	}
+	return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(body)), Request: r, Header: http.Header{}}, nil
+}
+
+func TestPostingFromEmailLink(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	desc := strings.Repeat("Design Azure landing zones and run Terraform pipelines. ", 6)
+	f := &posting.Fetcher{Client: &http.Client{Transport: cannedNet{
+		"https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/4087654321": `<h2 class="top-card-layout__title">Senior Cloud Solutions Architect</h2>
+			<a class="topcard__org-name-link" href="#">Magna Legal Services</a>
+			<div class="show-more-less-html__markup"><p>` + desc + `</p></div><button>Show more</button>`,
+	}}}
+
+	// LinkedIn confirmation: no role in a form the rules read, but a job link.
+	ingest(t, s, msg("li-1", 0, "LinkedIn", "jobs-noreply@linkedin.com",
+		"Derrick, your application was sent to Magna Legal Services",
+		"Your application was sent to Magna Legal Services\n\nView job: https://www.linkedin.com/comm/jobs/view/4087654321/?trackingId=abc%3D%3D&refId=x"))
+	a := appsAt(t, s, "Magna")[0]
+	if a.PostingURL != "https://www.linkedin.com/jobs/view/4087654321/" || a.HasPosting {
+		t.Fatalf("link not recorded: %+v", a)
+	}
+
+	CapturePending(ctx, s, f, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	p, _ := s.GetPosting(ctx, a.ID)
+	if !strings.Contains(p.Text, "Azure landing zones") || p.Source != "LinkedIn public job page" || !p.CapturedAt.Valid {
+		t.Fatalf("posting not captured: %+v", p)
+	}
+	if got, _ := s.GetApplication(ctx, a.ID); got.Role != "Senior Cloud Solutions Architect" || !got.HasPosting {
+		t.Fatalf("role not filled from posting: %+v", got)
+	}
+	// Search covers the description.
+	if hits, _ := s.ListApplications(ctx, store.ListFilter{Search: "landing zones"}, 30); len(hits) != 1 {
+		t.Fatalf("search in posting text: %d hits", len(hits))
+	}
+
+	// A later email with a different link doesn't replace the one on file.
+	ingest(t, s, msg("li-2", 2, "LinkedIn", "jobs-noreply@linkedin.com", "Your application was viewed by Magna Legal Services",
+		"Magna Legal Services viewed your application. https://www.linkedin.com/jobs/view/999999999/"))
+	if p, _ := s.GetPosting(ctx, a.ID); p.URL != "https://www.linkedin.com/jobs/view/4087654321/" {
+		t.Fatalf("link overwritten: %s", p.URL)
+	}
+
+	// Failed fetches are retried at most MaxPostingAttempts times.
+	ingest(t, s, msg("gh-1", 3, "Acme", "no-reply@us.greenhouse-mail.io", "Thank you for applying to Acme",
+		"Thanks for applying to the SRE position at Acme. https://boards.greenhouse.io/acme/jobs/1"))
+	for i := 0; i < store.MaxPostingAttempts+2; i++ {
+		CapturePending(ctx, s, f, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	}
+	acme := appsAt(t, s, "Acme")[0]
+	if p, _ := s.GetPosting(ctx, acme.ID); p.Attempts != store.MaxPostingAttempts || !strings.Contains(p.Error, "gone") {
+		t.Fatalf("retry cap: attempts=%d err=%q", p.Attempts, p.Error)
+	}
+}
+
+func TestBackfillPostingLinks(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	a := &store.Application{Company: "Magna", CompanyKey: "magna", Status: "applied", AppliedAt: base, StatusUpdatedAt: base, Source: "email"}
+	if err := store.CreateApplication(ctx, s.DB, a); err != nil {
+		t.Fatal(err)
+	}
+	m := msg("old-li", 0, "LinkedIn", "jobs-noreply@linkedin.com", "Your application was sent to Magna",
+		"View job https://www.linkedin.com/comm/jobs/view/4087654321/?refId=x")
+	m.Kind, m.ReviewState, m.ApplicationID = "applied", "auto", sql.NullInt64{Int64: a.ID, Valid: true}
+	if _, err := store.InsertMessage(ctx, s.DB, m); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := BackfillPostingLinks(ctx, s); err != nil || n != 1 {
+		t.Fatalf("backfill: n=%d err=%v", n, err)
+	}
+	if p, _ := s.GetPosting(ctx, a.ID); p.URL != "https://www.linkedin.com/jobs/view/4087654321/" {
+		t.Fatalf("url = %q", p.URL)
+	}
+	if n, _ := BackfillPostingLinks(ctx, s); n != 0 {
+		t.Fatalf("should only run once")
+	}
 }

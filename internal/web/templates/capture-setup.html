@@ -1,0 +1,25 @@
+{{define "content"}}
+<h1>Bookmark button</h1>
+<p>Saves the job posting you're looking at into jobtrack with one click. It works on any site, including ones
+jobtrack can't fetch on its own because they need a sign-in or JavaScript, like LinkedIn and most Workday pages.</p>
+
+<section class="card">
+  <h2>Set it up once</h2>
+  <ol class="steps">
+    <li>Show your bookmarks bar (<kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd>).</li>
+    <li>Drag this button onto it: <a class="bookmarklet" href="{{.Bookmarklet}}" onclick="alert('Drag this onto your bookmarks bar instead of clicking it.'); return false;">＋ jobtrack</a></li>
+  </ol>
+  <p class="muted small">It's tied to this address ({{.Origin}}). If you move jobtrack to a different address, drag it again from here.</p>
+</section>
+
+<section class="card">
+  <h2>Using it</h2>
+  <ol class="steps">
+    <li>Open the job posting and click <strong>＋ jobtrack</strong> on your bookmarks bar.</li>
+    <li>A jobtrack window opens with the description filled in. For Greenhouse, Lever, Ashby, Workday and LinkedIn it pulls a clean copy from the job board; elsewhere it uses the page's job data or its text.</li>
+    <li>Pick the application it belongs to (jobtrack guesses from the company), or create a new one, and click <strong>Save</strong>.</li>
+  </ol>
+  <p class="muted small"><strong>Tip:</strong> on cluttered pages, select just the description text before clicking the button; only the selection is sent.
+  If nothing happens, allow pop-ups for that site.</p>
+</section>
+{{end}}

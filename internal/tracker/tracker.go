@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"github.com/lamers/jobtrack/internal/classify"
+	"github.com/lamers/jobtrack/internal/posting"
 	"github.com/lamers/jobtrack/internal/store"
 )
 
@@ -23,6 +24,15 @@ func Ingest(ctx context.Context, s *store.Store, m *store.Message) error {
 	return s.Tx(ctx, func(q store.Q) error {
 		if err := place(ctx, q, m, r.Weak); err != nil {
 			return err
+		}
+		// Remember a link to the posting if the email has one (LinkedIn confirmations
+		// always do); the description is fetched in the background after the sync.
+		if m.ApplicationID.Valid {
+			if u := posting.FindPostingURL(m.BodyText); u != "" {
+				if err := store.SetPostingURL(ctx, q, m.ApplicationID.Int64, u, true); err != nil {
+					return err
+				}
+			}
 		}
 		inserted, err := store.InsertMessage(ctx, q, m)
 		if err != nil {
